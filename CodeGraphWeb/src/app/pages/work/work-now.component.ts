@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ActivityComponent } from './work-activity';
 import { ErrorComponent, WorkContext, WorkPageBase } from './work-base';
+import { WorkItemSearchComponent } from './work-item-search.component';
 import { MessageListComponent } from './work-messages-ui';
 import { ResourcesComponent } from './work-resources-ui';
 import { SessionListComponent } from './work-sessions-ui';
@@ -13,7 +14,7 @@ import { ItemView, MessageView, ResourceView, SessionView, answeredQuestions } f
 @Component({
   selector: 'app-work-now',
   standalone: true,
-  imports: [FormsModule, RouterLink, ErrorComponent, MessageListComponent, ResourcesComponent, ActivityComponent, SessionListComponent],
+  imports: [FormsModule, RouterLink, ErrorComponent, MessageListComponent, ResourcesComponent, ActivityComponent, SessionListComponent, WorkItemSearchComponent],
   template: `
     <div class="wrk-page">
       <div class="wrk-head">
@@ -37,6 +38,7 @@ import { ItemView, MessageView, ResourceView, SessionView, answeredQuestions } f
       }
 
       @if (ctx.selected()) {
+        <wrk-item-search [project]="ctx.selected()" />
         <div class="wrk-grid">
           <section class="wrk-card" [class.wrk-attention]="blockedOnYou().length > 0" aria-labelledby="wrk-h-you">
             <h2 id="wrk-h-you">Blocked on you <span class="wrk-count">{{ blockedOnYou().length }}</span></h2>
@@ -65,7 +67,8 @@ import { ItemView, MessageView, ResourceView, SessionView, answeredQuestions } f
         </div>
       }
     </div>
-  `
+  `,
+  styles: ['wrk-item-search { margin-bottom: 14px; }']
 })
 export class WorkNowComponent extends WorkPageBase implements OnInit, OnDestroy {
   readonly ctx = inject(WorkContext);

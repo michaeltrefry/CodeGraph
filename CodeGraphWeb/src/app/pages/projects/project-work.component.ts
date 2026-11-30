@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ActivityComponent } from '../work/work-activity';
 import { ErrorComponent, KeyHolder, WorkPageBase } from '../work/work-base';
 import { DialogComponent, FeatureFormComponent } from '../work/work-forms';
+import { WorkItemSearchComponent } from '../work/work-item-search.component';
 import { withDebounce } from '../work/work-live.service';
 import { MessageListComponent } from '../work/work-messages-ui';
 import { ResourcesComponent } from '../work/work-resources-ui';
@@ -35,7 +36,7 @@ const COLUMNS: Column[] = [
 @Component({
   selector: 'app-project-work',
   standalone: true,
-  imports: [RouterLink, AgoPipe, ErrorComponent, DialogComponent, FeatureFormComponent, MessageListComponent, SessionListComponent, ResourcesComponent, ActivityComponent],
+  imports: [RouterLink, AgoPipe, ErrorComponent, DialogComponent, FeatureFormComponent, MessageListComponent, SessionListComponent, ResourcesComponent, ActivityComponent, WorkItemSearchComponent],
   styleUrl: './projects.scss',
   template: `
     @let p = project();
@@ -46,6 +47,8 @@ const COLUMNS: Column[] = [
       <!-- Live sessions is a sidebar, so however many there are the main column is not pushed down. -->
       <div class="wrk-grid-2 prj-work-layout">
         <div class="prj-work-main">
+          <wrk-item-search [project]="p.key" />
+
           <section class="wrk-card" [class.wrk-attention]="blockedOnYou().length > 0" aria-labelledby="prj-h-you">
             <h2 id="prj-h-you">Blocked on you <span class="wrk-count">{{ blockedOnYou().length }}</span></h2>
             <wrk-message-list [messages]="blockedOnYou()" [project]="p.key" [acknowledgeable]="true" empty="Nothing is waiting on you." (changed)="reload()" />
