@@ -16,12 +16,14 @@ import {
   ProjectView,
   ResourceView,
   SessionView,
+  WORK_STATUSES,
   WorkChange,
   WorkApiError,
   WorkErrorBody
 } from './work.models';
 
 type Query = Record<string, string | number | boolean | undefined | null>;
+export type ItemSearchResult = Pick<ItemView, 'id' | 'key' | 'title' | 'status'>;
 
 /**
  * The REST routes of the work tools, the same ones agents call (E8). Every write here is attributed
@@ -79,9 +81,25 @@ export class WorkApiService {
       project,
       kind: 'item',
       detail: 'full',
-      status: ['backlog', 'ready', 'in_progress', 'in_review', 'complete', 'closed'],
+      status: WORK_STATUSES,
       ...filters
     });
+  }
+
+  async searchItems(project: string, query: string, cursor?: string): Promise<FindResult<ItemSearchResult>> {
+    // Resolve exact keys and imported aliases the same way the item page does.
+    const reference = /^[a-z][a-z0-9]{1,9}-\d{1,10}$/i;
+    const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+    if (!cursor && (reference.test(query) || uuid.test(query))) {
+      try {
+        const work = await this.get(query, 'summary');
+        if (work.kind === 'item') return { items: [work] };
+      } catch (error) {
+        if (!(error instanceof WorkApiError) || error.code !== 'not_found') throw error;
+      }
+    }
+
+    return this.request('POST', '/find', { project, kind: 'item', text: query, status: WORK_STATUSES, limit: 20, cursor });
   }
 
   private async findAll<T>(body: Record<string, unknown>): Promise<T[]> {

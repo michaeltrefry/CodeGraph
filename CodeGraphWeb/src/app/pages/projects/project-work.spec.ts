@@ -1,8 +1,11 @@
 import { Component, signal } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
+import { environment } from '../../../environments/environment';
 import { WorkApiService } from '../work/work-api.service';
 import { WorkLiveService } from '../work/work-live.service';
 import { MessageView, ProjectView, ResourceView, SessionView, WorkChange } from '../work/work.models';
@@ -43,7 +46,9 @@ async function render(query: Record<string, string> = {}, over: Record<string, u
     imports: [HostComponent],
     providers: [
       provideRouter([{ path: '**', children: [] }]),
-      { provide: WorkApiService, useValue: api },
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: WorkApiService, useFactory: () => Object.assign(new WorkApiService(), api) },
       { provide: WorkLiveService, useValue: { acquire: vi.fn(), streamMessages } },
       { provide: ActivatedRoute, useValue: { queryParamMap: queryParams, snapshot: { queryParamMap: queryParams.value } } }
     ]
@@ -68,10 +73,10 @@ describe('ProjectWorkComponent', () => {
   it('shows Blocked on you, Holds and waiters, Recent activity and Features, with Live sessions as the sidebar', async () => {
     const { root, api, streamMessages } = await render();
     const headings = [...root.querySelectorAll('h2')].map(h2 => h2.textContent?.replace(/\s+/g, ' ').trim());
-    expect(headings).toEqual(['Blocked on you 1', 'Answered 0', 'Holds and waiters', 'Recent activity', 'Features', 'Live sessions 1']);
+    expect(headings).toEqual(['Search tasks', 'Holds and waiters', 'Recent activity', 'Features', 'Live sessions 1']);
     // Live sessions is the sidebar; Holds and Recent activity sit between Blocked on you and Features, which can run long.
     expect(root.querySelector('.prj-work-side h2')?.textContent?.trim()).toBe('Live sessions 1');
-    expect([...root.querySelectorAll('.prj-work-main > section h2')].map(h => h.id)).toEqual(['prj-h-you', 'prj-h-answered', 'prj-h-features']);
+    expect(root.querySelector('.prj-work-main > wrk-question-tabs .wrk-card')).not.toBeNull();
     expect(api.features).toHaveBeenCalledWith('W');
     expect(api.messages).toHaveBeenCalledWith('W', { open: true, toHuman: true, limit: 50 });
     expect(streamMessages).toHaveBeenCalledWith('W', expect.any(Function), undefined, expect.any(Function));
@@ -82,7 +87,7 @@ describe('ProjectWorkComponent', () => {
     expect(root.querySelectorAll('[aria-labelledby="prj-h-activity"] .wrk-list > li')).toHaveLength(3);
   });
 
-  it('keeps answered and declined questions to the humans as history, with the answer', async () => {
+  it('defaults to Blocked on you and shows answered and declined questions on the Answered tab', async () => {
     const answered: MessageView = {
       ...question, id: 'a', state: 'answered', blocking: true, body: 'May I rebase?', answer: 'Yes, rebase onto main.',
       resolved_by: { name: 'michael', kind: 'user' }, resolved_at: '2026-01-02T00:04:00Z'
@@ -90,10 +95,24 @@ describe('ProjectWorkComponent', () => {
     const declined: MessageView = { ...answered, id: 'd', state: 'declined', body: 'May I force-push?', answer: 'No, open a new branch.' };
     const later: MessageView = { ...declined, resolved_at: '2026-01-02T00:05:00Z' };
     const messages = vi.fn((_key: string, filters: { open?: boolean }) => Promise.resolve({ items: filters.open ? [question] : [answered, later] }));
-    const { root, api } = await render({}, { messages });
+    const { root, api, click } = await render({}, { messages });
     expect(api.messages).toHaveBeenCalledWith('W', { resolved: true, toHuman: true, limit: 50 });
-    const history = root.querySelector('[aria-labelledby="prj-h-answered"]')!;
-    expect(history.querySelector('h2')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Answered 2');
+    const blockedTab = root.querySelector<HTMLButtonElement>('#wrk-tab-blocked')!;
+    const answeredTab = root.querySelector<HTMLButtonElement>('#wrk-tab-answered')!;
+    const blocked = root.querySelector<HTMLElement>('#wrk-panel-blocked')!;
+    const history = root.querySelector<HTMLElement>('#wrk-panel-answered')!;
+    expect(blockedTab.getAttribute('aria-selected')).toBe('true');
+    expect(blocked.hidden).toBe(false);
+    expect(history.hidden).toBe(true);
+
+    blockedTab.focus();
+    blockedTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(document.activeElement).toBe(answeredTab);
+    expect(history.hidden).toBe(true);
+    await click(answeredTab);
+    expect(answeredTab.getAttribute('aria-selected')).toBe('true');
+    expect(blocked.hidden).toBe(true);
+    expect(history.hidden).toBe(false);
     expect(history.textContent).toContain('May I rebase?');
     expect(history.textContent).toContain('Yes, rebase onto main.');
     expect(history.textContent).toContain('No, open a new branch.');
@@ -101,6 +120,10 @@ describe('ProjectWorkComponent', () => {
     expect(history.textContent).not.toContain('blocks W-3');
     // The most recently closed comes first.
     expect(history.querySelector('.wrk-answer')?.textContent).toBe('No, open a new branch.');
+    expect(history.querySelector('a')?.getAttribute('href')).toBe('/work/items/W-3');
+    await click(blockedTab);
+    expect(blocked.hidden).toBe(false);
+    expect(history.hidden).toBe(true);
   });
 
   it('renders the features table with flags, status, progress, remaining and the count', async () => {
@@ -197,6 +220,54 @@ describe('ProjectWorkComponent', () => {
     await settle(fixture);
     expect(rows()).toEqual(['W-F2', 'W-F4']);
     expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { by: 'alice' } }));
+  });
+
+  it('finds a task by its key or imported alias and links to the canonical item page', async () => {
+    const { root, fixture } = await render({ status: 'open' });
+    const http = TestBed.inject(HttpTestingController);
+    const input = root.querySelector('wrk-item-search input') as HTMLInputElement;
+    const results = () => root.querySelector('wrk-item-search ul a');
+
+    for (const reference of ['wq-73', 'sc-1234']) {
+      input.value = ` ${reference} `;
+      input.dispatchEvent(new Event('input'));
+      input.form!.requestSubmit();
+      const request = http.expectOne(`${environment.apiUrl}/work/${reference}?detail=summary`);
+      expect(request.request.method).toBe('GET');
+      request.flush({ kind: 'item', id: 'standalone', key: 'WQ-73', title: 'Fix the export', status: 'closed' });
+      await settle(fixture);
+      expect(results()?.textContent).toContain('WQ-73 Fix the export');
+      expect(results()?.getAttribute('href')).toBe('/work/items/WQ-73');
+    }
+    http.verify();
+  });
+
+  it('searches all item statuses by title and loads additional matches independently of feature filters', async () => {
+    const { root, fixture, rows, click } = await render({ status: 'complete' });
+    const http = TestBed.inject(HttpTestingController);
+    const input = root.querySelector('wrk-item-search input') as HTMLInputElement;
+    const searchUrl = `${environment.apiUrl}/work/find`;
+    input.value = ' Export   dashboard ';
+    input.dispatchEvent(new Event('input'));
+    input.form!.requestSubmit();
+
+    const first = http.expectOne(searchUrl);
+    expect(first.request.method).toBe('POST');
+    expect(first.request.body).toEqual({
+      kind: 'item', project: 'W', text: 'Export dashboard', cursor: undefined, limit: 20,
+      status: ['backlog', 'ready', 'in_progress', 'in_review', 'complete', 'closed']
+    });
+    first.flush({ items: [{ id: 'linked', key: 'W-7', title: 'Export dashboard data', status: 'complete' }], next_cursor: 'page-two' });
+    await settle(fixture);
+
+    const clicked = click(root.querySelector('wrk-item-search button[type="button"]'));
+    const next = http.expectOne(searchUrl);
+    expect(next.request.body).toEqual({ ...first.request.body, cursor: 'page-two' });
+    next.flush({ items: [{ id: 'standalone', key: 'W-8', title: 'Export dashboard settings', status: 'backlog' }] });
+    await clicked;
+    expect([...root.querySelectorAll('wrk-item-search ul a')].map(link => link.getAttribute('href'))).toEqual(['/work/items/W-7', '/work/items/W-8']);
+    expect(rows()).toEqual(['W-F10']);
+    http.verify();
   });
 
   it('restores the view from the query params', async () => {

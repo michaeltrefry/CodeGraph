@@ -47,7 +47,10 @@ describe('WorkNowComponent', () => {
       projects: vi.fn().mockResolvedValue([project]),
       sessions: vi.fn().mockResolvedValue([session]),
       resources: vi.fn().mockResolvedValue([resource]),
-      messages: vi.fn().mockResolvedValue({ items: [question] }),
+      messages: vi.fn((_project: string, filters: { resolved?: boolean }) => Promise.resolve({ items: filters.resolved ? [{
+        ...question, id: 'resolved', state: 'answered', body: 'May I proceed?', answer: 'Proceed.',
+        resolved_at: '2026-01-02T00:04:00Z', resolved_by: { name: 'michael', kind: 'user' }
+      }] : [question] })),
       items: vi.fn().mockResolvedValue([held]),
       recentChanges: vi.fn().mockResolvedValue([change])
     };
@@ -55,7 +58,8 @@ describe('WorkNowComponent', () => {
     const fixture = TestBed.createComponent(WorkNowComponent);
     fixture.detectChanges();
     await settle(fixture);
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    const root = fixture.nativeElement as HTMLElement;
+    const text = root.textContent ?? '';
 
     expect(api.messages).toHaveBeenCalledWith('W', { open: true, toHuman: true, limit: 50 });
     expect(text).toContain('Blocked on you');
@@ -69,6 +73,13 @@ describe('WorkNowComponent', () => {
     expect(text).toContain('training run');
     expect(text).toContain('last: updated');
     expect(text).toContain('status → in_progress');
+
+    const history = root.querySelector<HTMLElement>('#wrk-panel-answered')!;
+    expect(history.hidden).toBe(true);
+    root.querySelector<HTMLButtonElement>('#wrk-tab-answered')!.click();
+    await settle(fixture);
+    expect(history.hidden).toBe(false);
+    expect(history.querySelector('.wrk-answer')?.textContent).toBe('Proceed.');
   });
 });
 
