@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { ActivityComponent } from './work-activity';
 import { ErrorComponent, WorkContext, WorkPageBase } from './work-base';
 import { WorkItemSearchComponent } from './work-item-search.component';
-import { MessageListComponent } from './work-messages-ui';
+import { WorkQuestionTabsComponent } from './work-question-tabs.component';
 import { ResourcesComponent } from './work-resources-ui';
 import { SessionListComponent } from './work-sessions-ui';
 import { withDebounce } from './work-live.service';
@@ -14,7 +14,7 @@ import { ItemView, MessageView, ResourceView, SessionView, answeredQuestions } f
 @Component({
   selector: 'app-work-now',
   standalone: true,
-  imports: [FormsModule, RouterLink, ErrorComponent, MessageListComponent, ResourcesComponent, ActivityComponent, SessionListComponent, WorkItemSearchComponent],
+  imports: [FormsModule, RouterLink, ErrorComponent, WorkQuestionTabsComponent, ResourcesComponent, ActivityComponent, SessionListComponent, WorkItemSearchComponent],
   template: `
     <div class="wrk-page">
       <div class="wrk-head">
@@ -40,15 +40,7 @@ import { ItemView, MessageView, ResourceView, SessionView, answeredQuestions } f
       @if (ctx.selected()) {
         <wrk-item-search [project]="ctx.selected()" />
         <div class="wrk-grid">
-          <section class="wrk-card" [class.wrk-attention]="blockedOnYou().length > 0" aria-labelledby="wrk-h-you">
-            <h2 id="wrk-h-you">Blocked on you <span class="wrk-count">{{ blockedOnYou().length }}</span></h2>
-            <wrk-message-list [messages]="blockedOnYou()" [project]="ctx.selected()" [acknowledgeable]="true" empty="Nothing is waiting on you." (changed)="reload()" />
-          </section>
-
-          <section class="wrk-card" aria-labelledby="wrk-h-answered">
-            <h2 id="wrk-h-answered">Answered <span class="wrk-count">{{ answered().length }}</span></h2>
-            <wrk-message-list [messages]="answered()" [project]="ctx.selected()" empty="No answered questions yet." (changed)="reload()" />
-          </section>
+          <wrk-question-tabs [project]="ctx.selected()" [blocked]="blockedOnYou()" [answered]="answered()" (changed)="reload()" />
 
           <section class="wrk-card" aria-labelledby="wrk-h-sessions">
             <h2 id="wrk-h-sessions">Live sessions <span class="wrk-count">{{ sessions().length }}</span></h2>
@@ -104,6 +96,7 @@ export class WorkNowComponent extends WorkPageBase implements OnInit, OnDestroy 
     this.sessions.set([]);
     this.resources.set([]);
     this.blockedOnYou.set([]);
+    this.answered.set([]);
     this.claimed.set([]);
     this.feed.set([]);
     if (!key) return;

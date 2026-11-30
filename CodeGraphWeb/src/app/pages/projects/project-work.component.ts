@@ -6,7 +6,7 @@ import { ErrorComponent, KeyHolder, WorkPageBase } from '../work/work-base';
 import { DialogComponent, FeatureFormComponent } from '../work/work-forms';
 import { WorkItemSearchComponent } from '../work/work-item-search.component';
 import { withDebounce } from '../work/work-live.service';
-import { MessageListComponent } from '../work/work-messages-ui';
+import { WorkQuestionTabsComponent } from '../work/work-question-tabs.component';
 import { ResourcesComponent } from '../work/work-resources-ui';
 import { SessionListComponent } from '../work/work-sessions-ui';
 import { AgoPipe } from '../work/work-shared';
@@ -36,7 +36,7 @@ const COLUMNS: Column[] = [
 @Component({
   selector: 'app-project-work',
   standalone: true,
-  imports: [RouterLink, AgoPipe, ErrorComponent, DialogComponent, FeatureFormComponent, MessageListComponent, SessionListComponent, ResourcesComponent, ActivityComponent, WorkItemSearchComponent],
+  imports: [RouterLink, AgoPipe, ErrorComponent, DialogComponent, FeatureFormComponent, WorkQuestionTabsComponent, SessionListComponent, ResourcesComponent, ActivityComponent, WorkItemSearchComponent],
   styleUrl: './projects.scss',
   template: `
     @let p = project();
@@ -49,15 +49,7 @@ const COLUMNS: Column[] = [
         <div class="prj-work-main">
           <wrk-item-search [project]="p.key" />
 
-          <section class="wrk-card" [class.wrk-attention]="blockedOnYou().length > 0" aria-labelledby="prj-h-you">
-            <h2 id="prj-h-you">Blocked on you <span class="wrk-count">{{ blockedOnYou().length }}</span></h2>
-            <wrk-message-list [messages]="blockedOnYou()" [project]="p.key" [acknowledgeable]="true" empty="Nothing is waiting on you." (changed)="reload()" />
-          </section>
-
-          <section class="wrk-card" aria-labelledby="prj-h-answered">
-            <h2 id="prj-h-answered">Answered <span class="wrk-count">{{ answered().length }}</span></h2>
-            <wrk-message-list [messages]="answered()" [project]="p.key" empty="No answered questions yet." (changed)="reload()" />
-          </section>
+          <wrk-question-tabs [project]="p.key" [blocked]="blockedOnYou()" [answered]="answered()" (changed)="reload()" />
 
           <!-- Above Features, which can run long; the activity shows only the latest few. -->
           <div class="wrk-grid">
@@ -294,6 +286,7 @@ export class ProjectWorkComponent extends WorkPageBase implements OnDestroy {
     this.sessions.set([]);
     this.resources.set([]);
     this.blockedOnYou.set([]);
+    this.answered.set([]);
     this.claimed.set([]);
     this.features.set([]);
     this.featuresLoaded.set(false);
