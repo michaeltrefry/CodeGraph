@@ -72,7 +72,12 @@ export interface FeatureView {
   created_at: string;
   updated_at: string;
   item_counts?: Record<string, number>;
-  status: 'open' | 'complete';
+  /** closed once someone closed the feature as no longer needed; otherwise derived from its items. */
+  status: 'open' | 'complete' | 'closed';
+  /** Who closed the feature, when and why; set only while it is closed. */
+  closed_by?: string;
+  closed_at?: string;
+  close_reason?: string;
   completion?: { items: number; finished: number; complete: number; uncovered_requirements?: string[] };
   /** Unfinished items of the feature that are blocked (any reason); missing from older servers, read as 0. */
   blocked_count?: number;
