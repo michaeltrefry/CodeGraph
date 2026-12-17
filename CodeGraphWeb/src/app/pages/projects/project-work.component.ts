@@ -138,7 +138,7 @@ const COLUMNS: Column[] = [
                           </div>
                         }
                       </td>
-                      <td><span class="wrk-chip" [attr.data-status]="row.status === 'complete' ? 'complete' : 'in_progress'">{{ row.status }}</span></td>
+                      <td><span class="wrk-chip" [attr.data-status]="row.status === 'open' ? 'in_progress' : row.status">{{ row.status }}</span></td>
                       <td class="prj-progress-cell">
                         <div class="prj-progress">
                           <div class="wrk-progress" role="img" [attr.aria-label]="row.pct + '% finished'">
@@ -203,7 +203,8 @@ export class ProjectWorkComponent extends WorkPageBase implements OnDestroy {
   readonly statuses: { value: FeatureStatusFilter; label: string }[] = [
     { value: 'all', label: 'All' },
     { value: 'open', label: 'Open' },
-    { value: 'complete', label: 'Complete' }
+    { value: 'complete', label: 'Complete' },
+    { value: 'closed', label: 'Closed' }
   ];
 
   readonly sessions = signal<SessionView[]>([]);

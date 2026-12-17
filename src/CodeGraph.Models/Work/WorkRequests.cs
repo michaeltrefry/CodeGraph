@@ -359,6 +359,12 @@ public sealed class UpdateWorkRequest : ISessionArguments
     [Description("Item: the state of the work as the caller leaves it (done, decisions, open issues, corrections, next action, branch, commit), stored on the item and shown to its next holder.")]
     public HandoffInput? Handoff { get; init; }
 
+    [Description("Feature: close it as no longer needed, with a reason. Its unfinished items are closed with it (complete items stay complete; their holders are told), it takes no new items, and get_work and find_work report it closed. Refused on a closed feature.")]
+    public CloseFeatureInput? Close { get; init; }
+
+    [Description("Feature: true reopens a closed feature. Its status is derived again (open or complete); its items stay as they are. Refused on a feature that is not closed.")]
+    public bool? Reopen { get; init; }
+
     [Description("Optional fields to empty: description (any kind); goals, acceptance_tests (feature); labels, repository, feature, goal, acceptance_criteria, inherits, touches (item).")]
     public List<string>? Clear { get; init; }
 
@@ -404,6 +410,12 @@ public sealed class ClaimInput
 
     [Description("Seconds until the claim lapses unless renewed, 1 to 86400 (default 3600). Not with session_id: a session's claim lasts while the session is live.")]
     public int? TtlSeconds { get; init; }
+}
+
+public sealed class CloseFeatureInput
+{
+    [Description("Why the feature is no longer needed, at most 2000 characters.")]
+    public required string Reason { get; init; }
 }
 
 public sealed class ReleaseClaimInput

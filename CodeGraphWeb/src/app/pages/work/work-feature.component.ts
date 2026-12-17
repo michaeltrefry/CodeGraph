@@ -25,18 +25,28 @@ type Tab = 'board' | 'graph' | 'progress' | 'docs' | 'plan';
             <div class="wrk-key"><a [routerLink]="['/projects', f.project_key, 'work']">{{ f.project_key }}</a> · {{ f.key }} · v{{ f.version }}</div>
             <h1>{{ f.title }}</h1>
           </div>
-          <span class="wrk-chip" [attr.data-status]="f.status === 'complete' ? 'complete' : 'in_progress'">{{ f.status }}</span>
+          <span class="wrk-chip" [attr.data-status]="f.status === 'open' ? 'in_progress' : f.status">{{ f.status }}</span>
           <span class="wrk-live" [attr.data-state]="feedError() ? 'off' : 'on'">{{ feedError() ? 'reconnecting' : 'live' }}</span>
           <span class="wrk-grow"></span>
-          <button type="button" class="wrk-btn" (click)="dialog.set('item')">New item</button>
+          @if (f.status === 'closed') {
+            <button type="button" class="wrk-btn" [disabled]="busy()" (click)="reopen()">Reopen feature</button>
+          } @else {
+            <button type="button" class="wrk-btn" (click)="dialog.set('item')">New item</button>
+            <button type="button" class="wrk-btn" (click)="closeReason = ''; dialog.set('close')">Close feature</button>
+          }
           <button type="button" class="wrk-btn" (click)="dialog.set('edit')">Edit feature</button>
         </div>
+        @if (f.status === 'closed') {
+          <div class="wrk-closed" role="note">Closed by {{ f.closed_by || 'unknown' }} {{ f.closed_at | ago }}: {{ f.close_reason }}</div>
+        }
         <wrk-error [error]="error()" (reload)="reload()" />
         @if (notice()) { <div class="wrk-ok">{{ notice() }}</div> }
 
         <div class="wrk-tabs" role="tablist" aria-label="Feature views">
           @for (t of tabs; track t.id) {
+            @if (t.id !== 'plan' || f.status !== 'closed') {
             <button type="button" role="tab" class="wrk-tab" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+            }
           }
         </div>
 
@@ -183,6 +193,19 @@ type Tab = 'board' | 'graph' | 'progress' | 'docs' | 'plan';
         @switch (dialog()) {
           @case ('edit') { <wrk-dialog heading="Edit feature" (closed)="dialog.set('')"><wrk-feature-form [initial]="f" (saved)="saveFeature($event)" (cancelled)="dialog.set('')" /></wrk-dialog> }
           @case ('item') { <wrk-dialog heading="New item" (closed)="dialog.set('')"><wrk-item-form [featureKey]="f.key" (saved)="createItem($event)" (cancelled)="dialog.set('')" /></wrk-dialog> }
+          @case ('close') {
+            <wrk-dialog heading="Close feature" (closed)="dialog.set('')">
+              <form class="wrk-form" (ngSubmit)="close()">
+                <p class="wrk-sub">Closing marks the feature as no longer needed. Its unfinished items close with it; complete items stay complete. You can reopen it later.</p>
+                <label>Reason <textarea class="wrk-input" name="closeReason" rows="3" maxlength="2000" required [(ngModel)]="closeReason"></textarea></label>
+                <wrk-error [error]="error()" (reload)="reload()" />
+                <div class="wrk-form-row">
+                  <button type="submit" class="wrk-btn wrk-btn-primary" [disabled]="busy() || !closeReason.trim()">Close feature</button>
+                  <button type="button" class="wrk-btn" (click)="dialog.set('')">Cancel</button>
+                </div>
+              </form>
+            </wrk-dialog>
+          }
         }
       } @else {
         <wrk-error [error]="error()" (reload)="reload()" />
@@ -215,7 +238,8 @@ export class WorkFeatureComponent extends WorkPageBase implements OnInit, OnDest
   readonly items = signal<ItemView[]>([]);
   readonly over = signal('');
   readonly moving = signal('');
-  readonly dialog = signal<'' | 'edit' | 'item'>('');
+  readonly dialog = signal<'' | 'edit' | 'item' | 'close'>('');
+  closeReason = '';
   readonly previewed = signal<PlanPreview | null>(null);
   readonly planError = signal('');
   planJson = '';
@@ -345,6 +369,24 @@ export class WorkFeatureComponent extends WorkPageBase implements OnInit, OnDest
       this.dialog.set('');
       await this.reload();
     }
+  }
+
+  /** Closes the feature as no longer needed; its unfinished items close with it. */
+  async close(): Promise<void> {
+    const feature = this.feature()!;
+    const reason = this.closeReason.trim();
+    if (!reason) return;
+    if (await this.run(() => this.api.update(feature.key, { expected_version: feature.version, close: { reason } }), 'Feature closed.')) {
+      this.dialog.set('');
+      if (this.tab() === 'plan') this.tab.set('board');
+      await this.reload();
+    }
+  }
+
+  async reopen(): Promise<void> {
+    const feature = this.feature()!;
+    if (await this.run(() => this.api.update(feature.key, { expected_version: feature.version, reopen: true }), 'Feature reopened.'))
+      await this.reload();
   }
 
   async createItem(fields: Record<string, unknown>): Promise<void> {

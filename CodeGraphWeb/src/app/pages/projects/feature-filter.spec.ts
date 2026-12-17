@@ -36,6 +36,15 @@ describe('featureTable filters', () => {
     expect(keys({ q: 'nothing like it' })).toEqual([]);
   });
 
+  it('shows a closed feature under all and filters it by closed', () => {
+    const features = [...featureSet(), feature('W-F9', { status: 'closed', closed_by: 'michael', close_reason: 'Not needed' })];
+    const table = (status: FeatureFilter['status']) => featureTable(features, { ...DEFAULT_FEATURE_FILTER, status, sort: 'key', dir: 'asc' });
+    expect(table('all').rows.map(row => row.key)).toContain('W-F9');
+    expect(table('closed').rows.map(row => row.key)).toEqual(['W-F9']);
+    expect(table('open').rows.map(row => row.key)).not.toContain('W-F9');
+    expect(table('all').statusCounts.closed).toBe(1);
+  });
+
   it('filters by status', () => {
     expect(keys({ status: 'complete' })).toEqual(['W-F10']);
     expect(keys({ status: 'open' })).toEqual(['W-F2', 'W-F1', 'W-F3', 'W-F4']);
@@ -64,7 +73,7 @@ describe('featureTable filters', () => {
     const table = featureTable(featureSet(), { ...DEFAULT_FEATURE_FILTER, q: 'search', status: 'complete', inProg: true, by: 'alice' });
     expect(table.rows).toEqual([]);
     expect(table.total).toBe(5);
-    expect(table.statusCounts).toEqual({ all: 5, open: 4, complete: 1 });
+    expect(table.statusCounts).toEqual({ all: 5, open: 4, complete: 1, closed: 0 });
     expect(table.creators).toEqual(['alice', 'michael', 'bob']);
   });
 });
@@ -137,6 +146,7 @@ describe('query params', () => {
     const params = filterToParams(filter);
     expect(params).toEqual({ q: 'Search box', status: 'open', inprog: '1', uncovered: '1', by: 'alice', sort: 'remaining', dir: 'asc' });
     expect(filterFromParams(convertToParamMap(params))).toEqual(filter);
+    expect(filterFromParams(convertToParamMap({ status: 'closed' })).status).toBe('closed');
 
     for (const sort of ['updated', 'created', 'pct', 'remaining', 'key'] as FeatureSort[]) {
       for (const dir of ['asc', 'desc'] as const) {

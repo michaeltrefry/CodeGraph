@@ -3,7 +3,7 @@
 import { FeatureView } from '../work/work.models';
 import { itemTotals, share } from './project-data';
 
-export type FeatureStatusFilter = 'all' | 'open' | 'complete';
+export type FeatureStatusFilter = 'all' | 'open' | 'complete' | 'closed';
 export type FeatureSort = 'updated' | 'created' | 'pct' | 'remaining' | 'key';
 export type SortDir = 'asc' | 'desc';
 
@@ -31,7 +31,7 @@ export const FEATURE_SORTS: readonly { value: FeatureSort; label: string }[] = [
   { value: 'key', label: 'Key' }
 ];
 
-const STATUSES: readonly FeatureStatusFilter[] = ['all', 'open', 'complete'];
+const STATUSES: readonly FeatureStatusFilter[] = ['all', 'open', 'complete', 'closed'];
 const SORTS = FEATURE_SORTS.map(sort => sort.value);
 
 /** A feature with what the table shows and sorts by. */
@@ -61,7 +61,8 @@ export interface FeatureRow {
 
 export function featureRow(feature: FeatureView): FeatureRow {
   const totals = itemTotals(feature.item_counts);
-  const uncovered = new Set(feature.completion?.uncovered_requirements);
+  // A closed feature no longer needs its requirements covered: it raises no coverage flags.
+  const uncovered = new Set(feature.status === 'closed' ? [] : feature.completion?.uncovered_requirements);
   const unlinked = feature.requirements?.filter(r => uncovered.has(r.id) && r.linked_item_count === 0).length ?? 0;
   const linkedWithoutComplete = feature.requirements?.filter(r => uncovered.has(r.id) && (r.linked_item_count ?? 0) > 0).length ?? 0;
   return {
@@ -116,6 +117,7 @@ export function featureTable(features: readonly FeatureView[], filter: FeatureFi
   const q = filter.q.trim().toLowerCase();
   const open = all.filter(row => row.status === 'open').length;
   const complete = all.filter(row => row.status === 'complete').length;
+  const closed = all.filter(row => row.status === 'closed').length;
   const rows = all.filter(row =>
     (!q || row.key.toLowerCase().includes(q) || row.title.toLowerCase().includes(q)) &&
     (filter.status === 'all' || row.status === filter.status) &&
@@ -125,7 +127,7 @@ export function featureTable(features: readonly FeatureView[], filter: FeatureFi
   const compare = COMPARE[filter.sort];
   const sign = filter.dir === 'asc' ? 1 : -1;
   rows.sort((a, b) => sign * compare(a, b));
-  return { rows, total: all.length, statusCounts: { all: all.length, open, complete }, creators: [...new Set(all.map(row => row.createdBy))] };
+  return { rows, total: all.length, statusCounts: { all: all.length, open, complete, closed }, creators: [...new Set(all.map(row => row.createdBy))] };
 }
 
 /** Whether any filter (not the sort) differs from the default. */
