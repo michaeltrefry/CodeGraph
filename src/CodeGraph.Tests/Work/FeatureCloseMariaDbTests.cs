@@ -1,0 +1,149 @@
+using System.Text.Json;
+using CodeGraph.Models.Work;
+using CodeGraph.Services.Work;
+using Shouldly;
+
+namespace CodeGraph.Tests.Work;
+
+/// <summary>
+/// Closing a feature as no longer needed, and reopening it (CG-184): the close records who, when and
+/// why, closes the unfinished items (complete ones stay complete) and tells their holders; a closed
+/// feature takes no items and next_work hands none of its items out; reopening derives the status again.
+/// </summary>
+public sealed class FeatureCloseMariaDbTests(WorkDatabase db) : IClassFixture<WorkDatabase>
+{
+    private static string Key(JsonElement element) => element.GetProperty("key").GetString()!;
+
+    /// <summary>A feature (E1) with items a (ready), b (ready) and c (complete).</summary>
+    private async Task<(string Project, string Feature, Dictionary<string, string> Items)> NewFeatureAsync(string prefix)
+    {
+        var project = await db.NewProjectAsync(prefix);
+        var plan = await db.CallAsync(WorkTools.CreateWork, new
+        {
+            project,
+            idempotency_key = $"plan-{project}",
+            plan = new
+            {
+                features = new[] { new { @ref = "f", title = "Not needed after all", requirements = new[] { new { id = "E1", text = "Something" } } } },
+                items = new object[]
+                {
+                    new { @ref = "a", title = "Started", feature = "f", status = "ready", inherits = new[] { "E1" } },
+                    new { @ref = "b", title = "Waiting", feature = "f", status = "ready" },
+                    new { @ref = "c", title = "Done", feature = "f", status = "ready" }
+                }
+            }
+        });
+        var items = plan.GetProperty("items").EnumerateObject().ToDictionary(entry => entry.Name, entry => entry.Value.GetProperty("key").GetString()!);
+        await db.UpdateAsync(items["c"], new { status = "complete" });
+        return (project, plan.GetProperty("features").GetProperty("f").GetProperty("key").GetString()!, items);
+    }
+
+    private async Task<JsonElement> CloseAsync(string feature, string reason, string user = "alice") =>
+        await db.UpdateAsync(feature, new { close = new { reason } }, user);
+
+    [Fact]
+    public async Task Closing_a_feature_records_why_closes_its_unfinished_items_keeps_complete_ones_and_tells_the_holder()
+    {
+        var (project, feature, items) = await NewFeatureAsync("FC");
+        var holder = (await db.CallAsync(WorkTools.StartSession, new { project, harness = "codex" }, "michael")).GetProperty("session").GetProperty("id").GetString()!;
+        var claimed = (await db.CallAsync(WorkTools.NextWork, new { project, session_id = holder }, "michael")).GetProperty("item");
+        Key(claimed).ShouldBe(items["a"]);
+        await db.CallAsync(WorkTools.UpdateWork, new
+        {
+            id = items["a"], expected_version = claimed.GetProperty("version").GetInt64(), session_id = holder, status = "in_progress",
+            handoff = new { done = "Started.", next_action = "Finish." }
+        }, "michael");
+        var feedBefore = (await db.AllChangesAsync(project)).Count;
+
+        var closed = await CloseAsync(feature, "Superseded by a different model.");
+
+        closed.GetProperty("status").GetString().ShouldBe("closed");
+        closed.GetProperty("closed_by").GetString().ShouldBe("alice");
+        closed.GetProperty("close_reason").GetString().ShouldBe("Superseded by a different model.");
+        closed.TryGetProperty("closed_at", out _).ShouldBeTrue();
+        foreach (var key in new[] { items["a"], items["b"] })
+            (await db.CallAsync(WorkTools.GetWork, new { id = key })).GetProperty("status").GetString().ShouldBe("closed");
+        (await db.CallAsync(WorkTools.GetWork, new { id = items["c"] })).GetProperty("status").GetString().ShouldBe("complete");
+
+        var started = await db.CallAsync(WorkTools.GetWork, new { id = items["a"] });
+        started.TryGetProperty("claim", out _).ShouldBeFalse();
+        started.GetProperty("attempts").EnumerateArray().Single().GetProperty("outcome").GetString().ShouldBe("superseded");
+        started.GetProperty("comments").EnumerateArray().Last().GetProperty("body").GetString()!.ShouldContain("Superseded by a different model.");
+
+        var briefing = await db.CallAsync(WorkTools.GetBriefing, new { session_id = holder }, "michael");
+        var notice = briefing.GetProperty("notices").EnumerateArray().Single();
+        (notice.GetProperty("kind").GetString(), notice.GetProperty("item").GetString(), notice.GetProperty("closed").GetBoolean())
+            .ShouldBe(("changed_by_replan", items["a"], true));
+
+        // One feed entry for the feature, one per item it closed.
+        var feed = (await db.AllChangesAsync(project)).Skip(feedBefore).ToList();
+        feed.Select(entry => entry.GetProperty("entity_key").GetString()).ShouldBe([feature, items["a"], items["b"]]);
+
+        // get_work in full and find_work's summary row both read closed.
+        (await db.CallAsync(WorkTools.GetWork, new { id = feature })).GetProperty("status").GetString().ShouldBe("closed");
+        var row = (await db.CallAsync(WorkTools.FindWork, new { project, kind = "feature" })).GetProperty("items").EnumerateArray().Single();
+        row.GetProperty("status").GetString().ShouldBe("closed");
+    }
+
+    [Fact]
+    public async Task A_closed_feature_takes_no_items_is_not_replanned_and_next_work_hands_out_none_of_its_items()
+    {
+        var (project, feature, items) = await NewFeatureAsync("FG");
+        var loose = Key(await db.NewItemAsync(project, "Elsewhere"));
+        await CloseAsync(feature, "Not needed.");
+
+        (await db.RefusedAsync(WorkTools.CreateWork, new { project, item = new { title = "Late", feature, status = "ready" } }))
+            .Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+        var current = await db.CallAsync(WorkTools.GetWork, new { id = loose });
+        (await db.RefusedAsync(WorkTools.UpdateWork, new { id = loose, expected_version = current.GetProperty("version").GetInt64(), feature }))
+            .Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+        (await db.RefusedAsync(WorkTools.SyncPlan, new { feature, plan = new { items = new object[] { new { @ref = "a" } } } }))
+            .Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+
+        // An item reopened by hand inside the closed feature is still never handed out.
+        await db.UpdateAsync(items["b"], new { status = "ready" });
+        (await db.CallAsync(WorkTools.NextWork, new { project, feature, marker = "run-1" }, "bob")).TryGetProperty("item", out var none).ShouldBeFalse(none.ToString());
+        Key((await db.CallAsync(WorkTools.NextWork, new { project, marker = "run-2" }, "bob")).GetProperty("item")).ShouldBe(loose);
+    }
+
+    [Fact]
+    public async Task Reopening_derives_the_status_again_leaves_the_items_closed_and_takes_items_again()
+    {
+        var (project, feature, items) = await NewFeatureAsync("FR");
+        await CloseAsync(feature, "Not needed.");
+
+        var reopened = await db.UpdateAsync(feature, new { reopen = true }, "bob");
+
+        reopened.GetProperty("status").GetString().ShouldBe("open");
+        reopened.TryGetProperty("closed_by", out _).ShouldBeFalse();
+        reopened.TryGetProperty("close_reason", out _).ShouldBeFalse();
+        (await db.CallAsync(WorkTools.GetWork, new { id = items["a"] })).GetProperty("status").GetString().ShouldBe("closed");
+        await db.CallAsync(WorkTools.CreateWork, new { project, item = new { title = "Back on", feature, status = "ready" } });
+    }
+
+    [Fact]
+    public async Task Close_and_reopen_are_refused_when_they_change_nothing_or_contradict()
+    {
+        var (_, feature, _) = await NewFeatureAsync("FX");
+        (await db.RefusedAsync(WorkTools.UpdateWork, new { id = feature, expected_version = 1, reopen = true })).Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+        (await db.RefusedAsync(WorkTools.UpdateWork, new { id = feature, expected_version = 1, close = new { reason = "x" }, reopen = true })).Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+        (await db.RefusedAsync(WorkTools.UpdateWork, new { id = feature, expected_version = 1, close = new { reason = "  " } })).Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+        await CloseAsync(feature, "Not needed.");
+        var current = await db.CallAsync(WorkTools.GetWork, new { id = feature });
+        (await db.RefusedAsync(WorkTools.UpdateWork, new { id = feature, expected_version = current.GetProperty("version").GetInt64(), close = new { reason = "Again." } }))
+            .Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+    }
+
+    [Fact]
+    public async Task An_agent_can_close_a_feature()
+    {
+        var (_, feature, _) = await NewFeatureAsync("FA");
+        var agent = await db.AgentAsync("claude-mac");
+        var current = await db.CallAsync(WorkTools.GetWork, new { id = feature });
+
+        var closed = await db.CallAsAsync(WorkTools.UpdateWork, new { id = feature, expected_version = current.GetProperty("version").GetInt64(), close = new { reason = "Duplicate." } }, agent);
+
+        var view = closed.GetProperty("feature");
+        (view.GetProperty("status").GetString(), view.GetProperty("closed_by").GetString()).ShouldBe(("closed", "claude-mac"));
+    }
+}

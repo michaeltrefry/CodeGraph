@@ -360,6 +360,8 @@ public sealed partial class MySqlWorkStore
     {
         var feature = await ReadFeatureRowAsync(connection, transaction, featureId, ct)
             ?? throw WorkException.NotFound($"There is no feature {featureId}.");
+        if (feature.ClosedAt is not null)
+            throw WorkException.Invalid($"Feature {feature.Key} is closed; reopen it before re-planning it. Nothing was changed.");
         var featureItems = (await connection.QueryAsync<ItemRow>(new CommandDefinition(
             $"SELECT {ItemColumns} FROM work_items i JOIN work_projects p ON p.id = i.project_id WHERE i.feature_id = @featureId ORDER BY i.number",
             new { featureId }, transaction, cancellationToken: ct))).ToList();
@@ -1073,6 +1075,59 @@ public sealed partial class MySqlWorkStore
             pivots.Add(pivot);
             await NotifyAsync(connection, transaction, diff, row, pivot, text, closed: true, attempt, ["status"], actor, now, ct);
         }
+    }
+
+    /// <summary>
+    /// The unfinished items of a feature being closed (CG-184), closed with it in its transaction the
+    /// way a re-plan closes an item: the claim ends, an active attempt is superseded keeping its
+    /// handoff, the item says why on its thread, and its holder gets a changed_by_replan notice.
+    /// Complete and closed items are left as they are. Answers the items' change-feed entries.
+    /// </summary>
+    private async Task<List<PendingChange>> CloseFeatureItemsAsync(MySqlConnection connection, MySqlTransaction transaction, string featureKey, Guid featureId,
+        string reason, WorkActor actor, DateTime now, CancellationToken ct)
+    {
+        var rows = (await connection.QueryAsync<ItemRow>(new CommandDefinition(
+            $"SELECT {ItemColumns} FROM work_items i JOIN work_projects p ON p.id = i.project_id " +
+            "WHERE i.feature_id = @featureId AND i.status NOT IN ('complete', 'closed') ORDER BY i.number FOR UPDATE",
+            new { featureId }, transaction, cancellationToken: ct))).ToList();
+        var entries = new List<PendingChange>();
+        foreach (var row in rows)
+        {
+            var beforeView = await ToViewAsync(connection, transaction, row, ct);
+            var extra = new JsonArray();
+            var attempt = await ActiveAttemptAsync(connection, transaction, row.Id, ct);
+            var holder = attempt?.Holder ?? (row.HasLiveClaim(now) ? row.ClaimHolder : null);
+            var holderSession = attempt is not null ? attempt.SessionId : row.ClaimSessionId;
+
+            await connection.ExecuteAsync(new CommandDefinition(
+                "UPDATE work_items SET status = 'closed', claim_holder = NULL, claim_holder_kind = NULL, claim_marker = NULL, claim_session_id = NULL, " +
+                "claimed_at = NULL, claim_expires_at = NULL, version = version + 1, updated_at = @now WHERE id = @id",
+                new { now, id = row.Id }, transaction, cancellationToken: ct));
+            await connection.ExecuteAsync(new CommandDefinition(
+                "UPDATE work_session_claims SET released_at = @now WHERE item_id = @id AND released_at IS NULL", new { now, id = row.Id }, transaction, cancellationToken: ct));
+
+            var summary = $"Feature {featureKey} was closed by {actor.Name}: {reason}";
+            if (attempt is not null)
+                await EndAttemptAsync(connection, transaction, attempt, AttemptOutcome.Superseded, $"{summary} The item is closed with it.", now, extra, ct);
+            var text = $"{summary} The item is closed with it." +
+                (attempt is null ? string.Empty : $" Attempt #{attempt.Number} is superseded and its claim ended; its handoff is kept with the attempt.");
+            await AddCommentAsync(connection, transaction, row.Id, text, actor, extra, now, ct);
+            if (holder is not null)
+                await InsertNoticeAsync(connection, transaction, new NoticeView(
+                    WorkNoticeKinds.ChangedByReplan, row.Id, row.Key, actor.Name, text, now, featureKey, true, attempt?.Id,
+                    JsonSerializer.SerializeToElement(new[] { "status" }, WorkJson.Options)), holderSession, holder, ct);
+
+            var afterRow = (await ReadItemRowAsync(connection, transaction, row.Id, ct))!;
+            var afterView = await ToViewAsync(connection, transaction, afterRow, ct);
+            var changes = Diff(Snapshot(beforeView), Snapshot(afterView));
+            foreach (var change in Diff(ClaimSnapshot(row), ClaimSnapshot(afterRow)))
+                changes.Add(change!.DeepClone());
+            foreach (var change in extra)
+                changes.Add(change!.DeepClone());
+            entries.Add(new PendingChange(afterView.ProjectId, afterView.ProjectKey, WorkEntityKind.Item, afterView.Id, afterView.Key, WorkChangeKinds.ItemUpdated, changes));
+        }
+
+        return entries;
     }
 
     private static async Task NotifyAsync(MySqlConnection connection, MySqlTransaction transaction, PlanDiff diff, ItemRow row, PlanPivot pivot, string summary, bool closed,

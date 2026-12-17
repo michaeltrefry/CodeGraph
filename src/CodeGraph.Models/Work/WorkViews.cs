@@ -72,7 +72,11 @@ public sealed record FeatureView(
     // true while an imported open feature's requirements still live only in its description.
     bool? RequirementsUnreconciled = null,
     // The feature's unfinished items that are blocked (an unfinished blocker or an open blocking question to the human); set with ItemCounts.
-    int? BlockedCount = null)
+    int? BlockedCount = null,
+    // Set while the feature is closed as no longer needed (CG-184).
+    string? ClosedBy = null,
+    DateTime? ClosedAt = null,
+    string? CloseReason = null)
 {
     public string Kind => "feature";
 }

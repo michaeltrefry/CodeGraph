@@ -244,6 +244,9 @@ public sealed partial class MySqlWorkStore
         ["goals"] = feature.Goals,
         ["requirements"] = feature.Requirements?.Select(requirement => requirement with { CoveredBy = null, LinkedItemCount = null }).ToList(),
         ["acceptance_tests"] = feature.AcceptanceTests,
+        ["closed_by"] = feature.ClosedBy,
+        ["closed_at"] = feature.ClosedAt,
+        ["close_reason"] = feature.CloseReason,
         ["version"] = feature.Version
     };
 
@@ -271,6 +274,10 @@ public sealed partial class MySqlWorkStore
                 () => LoadFeatureViewAsync(connection, transaction, featureId, withCounts: false, ct), "Feature", ct);
 
             var before = (await LoadFeatureViewAsync(connection, transaction, featureId, withCounts: false, ct))!;
+            if (patch.CloseReason is not null && before.Status == FeatureStatus.Closed)
+                throw WorkException.Invalid($"Feature {before.Key} is already closed (by {before.ClosedBy}). Nothing was changed.");
+            if (patch.Reopen && before.Status != FeatureStatus.Closed)
+                throw WorkException.Invalid($"Feature {before.Key} is not closed; there is nothing to reopen. Nothing was changed.");
             var storedRequirements = (before.Requirements ?? []).Select(requirement => requirement with { CoveredBy = null, LinkedItemCount = null }).ToList();
             var requirements = MergeRequirements(storedRequirements, patch.Requirements, patch.DropRequirements, before.Key);
             await connection.ExecuteAsync(new CommandDefinition(
@@ -302,6 +309,22 @@ public sealed partial class MySqlWorkStore
             var firstPosition = before.Documents.Count == 0 ? 0 : before.Documents.Max(document => document.Position) + 1;
             await InsertDocumentsAsync(connection, transaction, featureId, firstPosition, patch.AddDocuments ?? [], actor, now, ct);
 
+            // Closing (CG-184): the feature records who, when and why, and its unfinished items close with it.
+            List<PendingChange> itemEntries = [];
+            if (patch.CloseReason is { } closeReason)
+            {
+                await connection.ExecuteAsync(new CommandDefinition(
+                    "UPDATE work_features SET closed_at = @now, closed_by = @by, close_reason = @closeReason WHERE id = @featureId",
+                    new { now, by = actor.Name, closeReason, featureId }, transaction, cancellationToken: ct));
+                itemEntries = await CloseFeatureItemsAsync(connection, transaction, before.Key, featureId, closeReason, actor, now, ct);
+            }
+            else if (patch.Reopen)
+            {
+                await connection.ExecuteAsync(new CommandDefinition(
+                    "UPDATE work_features SET closed_at = NULL, closed_by = NULL, close_reason = NULL WHERE id = @featureId",
+                    new { featureId }, transaction, cancellationToken: ct));
+            }
+
             var after = (await LoadFeatureViewAsync(connection, transaction, featureId, withCounts: false, ct))!;
             var beforeSnapshot = Snapshot(before);
             beforeSnapshot["version"] = expectedVersion;
@@ -316,7 +339,7 @@ public sealed partial class MySqlWorkStore
             }
 
             await CommitAsync(connection, transaction,
-                [new PendingChange(after.ProjectId, after.ProjectKey, WorkEntityKind.Feature, after.Id, after.Key, WorkChangeKinds.FeatureUpdated, featureChanges)],
+                [new PendingChange(after.ProjectId, after.ProjectKey, WorkEntityKind.Feature, after.Id, after.Key, WorkChangeKinds.FeatureUpdated, featureChanges), .. itemEntries],
                 actor, now, ct);
             return after;
         }, ct);
@@ -1007,7 +1030,9 @@ public sealed partial class MySqlWorkStore
     private static async Task<IReadOnlyList<Guid>> CandidatesAsync(MySqlConnection connection, NextWorkSpec spec, string condition, DateTime now, CancellationToken ct)
     {
         var parameters = new DynamicParameters(new { spec.ProjectId, now });
-        var where = new List<string> { "i.project_id = @ProjectId", condition };
+        // An item of a closed feature is never handed out, even one reopened by hand.
+        var where = new List<string> { "i.project_id = @ProjectId", condition,
+            "NOT EXISTS (SELECT 1 FROM work_features cf WHERE cf.id = i.feature_id AND cf.closed_at IS NOT NULL)" };
         if (spec.Repository is { } repository)
         {
             where.Add("i.repository_name = @repository");
@@ -1159,11 +1184,13 @@ public sealed partial class MySqlWorkStore
 
     private static async Task RequireFeatureAsync(MySqlConnection connection, MySqlTransaction transaction, ProjectRow project, Guid featureId, CancellationToken ct)
     {
-        var found = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-            "SELECT COUNT(*) FROM work_features WHERE id = @featureId AND project_id = @projectId",
+        var found = await connection.QuerySingleOrDefaultAsync<(int Number, DateTime? ClosedAt)?>(new CommandDefinition(
+            "SELECT number, closed_at FROM work_features WHERE id = @featureId AND project_id = @projectId",
             new { featureId, projectId = project.Id }, transaction, cancellationToken: ct));
-        if (found == 0)
+        if (found is not { } feature)
             throw WorkException.Invalid($"Feature {featureId} is not a feature of {project.ProjectKey}. Nothing was changed.");
+        if (feature.ClosedAt is not null)
+            throw WorkException.Invalid($"Feature {WorkKeys.Feature(project.ProjectKey, feature.Number)} is closed and takes no items; reopen it first. Nothing was changed.");
     }
 
     private static async Task RequireItemsOfProjectAsync(MySqlConnection connection, MySqlTransaction transaction, ProjectRow project, IReadOnlyList<Guid> itemIds, CancellationToken ct)

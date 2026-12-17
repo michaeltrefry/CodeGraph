@@ -339,6 +339,9 @@ public sealed partial class MySqlWorkStore(
         public string? AcceptanceTestsJson { get; init; }
         public string? ImportedJson { get; init; }
         public bool RequirementsUnreconciled { get; init; }
+        public DateTime? ClosedAt { get; init; }
+        public string? ClosedBy { get; init; }
+        public string? CloseReason { get; init; }
 
         public string Key => WorkKeys.Feature(ProjectKey, Number);
     }
@@ -390,7 +393,8 @@ public sealed partial class MySqlWorkStore(
 
     private const string FeatureColumns =
         "f.id, f.project_id, p.project_key, f.number, f.title, f.description, f.version, f.created_by, f.created_at, f.updated_at, " +
-        "f.goals_json, f.requirements_json, f.acceptance_tests_json, f.imported_json, f.requirements_unreconciled";
+        "f.goals_json, f.requirements_json, f.acceptance_tests_json, f.imported_json, f.requirements_unreconciled, " +
+        "f.closed_at, f.closed_by, f.close_reason";
 
     private const string ProjectColumns =
         "p.id, p.project_key, p.name, p.description, p.goals_json, p.next_item_number, p.next_feature_number, p.version, p.created_by, p.created_at, p.updated_at";
@@ -482,6 +486,9 @@ public sealed partial class MySqlWorkStore(
         if (withCounts)
             blockedCount ??= (await BlockedCountsAsync(connection, transaction, [featureId], ct)).GetValueOrDefault(featureId);
         var (status, completion, requirements) = await CompletionAsync(connection, transaction, row, ct);
+        // A closed feature reads closed whatever its items say; its completion still shows how far it got.
+        if (row.ClosedAt is not null)
+            status = FeatureStatus.Closed;
         var goals = ReadList<string>(row.GoalsJson);
         var tests = ReadList<string>(row.AcceptanceTestsJson);
         return new FeatureView(
@@ -492,7 +499,8 @@ public sealed partial class MySqlWorkStore(
             ReadImported(row.ImportedJson),
             // Reconciled once a planning agent has given the feature structured requirements.
             row.RequirementsUnreconciled && requirements.Count == 0 ? true : null,
-            withCounts ? blockedCount : null);
+            withCounts ? blockedCount : null,
+            row.ClosedBy, row.ClosedAt is { } closedAt ? Utc(closedAt) : null, row.CloseReason);
     }
 
     /// <summary>Per feature, its unfinished items that are blocked (the same derived state an item shows): one query for any number of features.</summary>
@@ -838,7 +846,9 @@ public sealed partial class MySqlWorkStore(
         {
             results.Add(spec.Detail == WorkDetail.Full
                 ? (await LoadFeatureViewAsync(connection, null, row.Id, withCounts: true, ct, blocked!.GetValueOrDefault(row.Id)))!
-                : new WorkRow(row.Id, WorkKeys.Feature(row.ProjectKey, row.Number), "feature", row.Title, Version: row.Version));
+                : new WorkRow(row.Id, WorkKeys.Feature(row.ProjectKey, row.Number), "feature", row.Title,
+                    // Only a closed feature carries a status in the summary: the derived one needs its items.
+                    Status: row.ClosedAt is null ? null : WorkStatus.Closed, Version: row.Version));
         }
 
         return new FindWorkResult(results, rows.Count == spec.Limit ? rows[^1].Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : null);

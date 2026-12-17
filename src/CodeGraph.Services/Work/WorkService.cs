@@ -663,7 +663,7 @@ public sealed partial class WorkService(
     private static readonly string[] SavePointFields = ["decisions", "attempts", "corrections", "findings"];
     private static readonly string[] ProjectFields = ["name", "description", "goals", "repositories", "clear", .. SavePointFields];
     private static readonly string[] FeatureFields =
-        ["title", "description", "add_documents", "update_documents", "goals", "requirements", "drop_requirements", "acceptance_tests", "clear", .. SavePointFields];
+        ["title", "description", "add_documents", "update_documents", "goals", "requirements", "drop_requirements", "acceptance_tests", "close", "reopen", "clear", .. SavePointFields];
     private static readonly string[] ItemFields =
     [
         "title", "description", "type", "status", "priority", "labels", "repository", "feature", "order", "add_blocked_by", "remove_blocked_by",
@@ -724,6 +724,10 @@ public sealed partial class WorkService(
                 break;
 
             case WorkEntityKind.Feature:
+                if (request.Close is not null && request.Reopen is not null)
+                    throw WorkException.Invalid("Pass close or reopen, not both. Nothing was changed.");
+                if (request.Reopen is false)
+                    throw WorkException.Invalid("reopen takes true; leave it out to keep the feature as it is. Nothing was changed.");
                 result = new UpdateWorkResult(Feature: await Store.UpdateFeatureAsync(target.Id, request.ExpectedVersion, new FeaturePatchSpec(
                     request.Title is { } title ? Text(title, "title", WorkLimits.MaxTitleLength) : null,
                     OptionalText(request.Description, "description"),
@@ -736,7 +740,9 @@ public sealed partial class WorkService(
                     request.DropRequirements is { } drops ? ReadDrops(drops, request.Requirements, "drop_requirements") : null,
                     request.AcceptanceTests is { } tests ? NonEmptyList(ReadTexts(tests, "acceptance_tests", WorkLimits.MaxAcceptanceTests, WorkLimits.MaxAcceptanceTestLength), "acceptance_tests") : null,
                     clear.Contains("acceptance_tests"),
-                    knowledge), actor, ct));
+                    knowledge,
+                    request.Close is { } close ? Text(close.Reason, "close.reason", WorkLimits.MaxDecisionLength) : null,
+                    request.Reopen is true), actor, ct));
                 break;
 
             default:
