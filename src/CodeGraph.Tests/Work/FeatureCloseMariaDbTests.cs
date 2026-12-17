@@ -1,6 +1,8 @@
 using System.Text.Json;
 using CodeGraph.Models.Work;
 using CodeGraph.Services.Work;
+using Dapper;
+using MySqlConnector;
 using Shouldly;
 
 namespace CodeGraph.Tests.Work;
@@ -179,5 +181,51 @@ public sealed class FeatureCloseMariaDbTests(WorkDatabase db) : IClassFixture<Wo
 
         var view = closed.GetProperty("feature");
         (view.GetProperty("status").GetString(), view.GetProperty("closed_by").GetString()).ShouldBe(("closed", "claude-mac"));
+    }
+
+    [Fact]
+    public async Task An_item_committed_while_the_close_waits_for_the_project_is_closed_with_the_feature()
+    {
+        var (project, feature, items) = await NewFeatureAsync("FR");
+        await using var creator = new MySqlConnection(db.ConnectionString);
+        await creator.OpenAsync();
+        await using var transaction = await creator.BeginTransactionAsync();
+        // Stands in for create_work: it holds the project row while it adds an item to the feature.
+        await creator.ExecuteAsync("UPDATE work_projects SET version = version WHERE project_key = @project", new { project }, transaction);
+        var close = CloseAsync(feature, "Not needed.");
+
+        await using var observer = new MySqlConnection(db.ConnectionString);
+        await observer.OpenAsync();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var waiting = false;
+        while (!waiting && DateTime.UtcNow < deadline)
+        {
+            waiting = await observer.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS(SELECT 1 FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND INFO LIKE 'UPDATE work_projects SET version = version WHERE id%')");
+            if (!waiting) await Task.Delay(10);
+        }
+        int number;
+        try
+        {
+            waiting.ShouldBeTrue("the close must be waiting for the project lock");
+            var copied = int.Parse(items["b"][(items["b"].LastIndexOf('-') + 1)..]);
+            await creator.ExecuteAsync(
+                "CREATE TEMPORARY TABLE race_item AS SELECT i.* FROM work_items i JOIN work_projects p ON p.id = i.project_id WHERE p.project_key = @project AND i.number = @copied",
+                new { project, copied }, transaction);
+            number = await creator.ExecuteScalarAsync<int>(
+                "SELECT MAX(i.number) + 1 FROM work_items i JOIN work_projects p ON p.id = i.project_id WHERE p.project_key = @project", new { project }, transaction);
+            await creator.ExecuteAsync("UPDATE race_item SET id = UUID(), number = @number, plan_ref = NULL, title = 'Added while closing'", new { number }, transaction);
+            var columns = string.Join(", ", await creator.QueryAsync<string>(
+                "SELECT CONCAT('`', COLUMN_NAME, '`') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'work_items' " +
+                "AND EXTRA NOT LIKE '%GENERATED%' ORDER BY ORDINAL_POSITION", transaction: transaction));
+            await creator.ExecuteAsync($"INSERT INTO work_items ({columns}) SELECT {columns} FROM race_item", transaction: transaction);
+            await creator.ExecuteAsync("DROP TEMPORARY TABLE race_item", transaction: transaction);
+        }
+        finally { await transaction.CommitAsync(); }
+
+        (await close.WaitAsync(TimeSpan.FromSeconds(10))).GetProperty("status").GetString().ShouldBe("closed");
+        var added = await db.CallAsync(WorkTools.GetWork, new { id = $"{project}-{number}" });
+        added.GetProperty("status").GetString().ShouldBe("closed");
+        added.GetProperty("comments").EnumerateArray().Last().GetProperty("body").GetString()!.ShouldContain("Not needed.");
     }
 }
