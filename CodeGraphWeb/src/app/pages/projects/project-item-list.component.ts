@@ -9,7 +9,7 @@ import { ITEM_PAGE_MAX, ITEM_PAGE_SIZE, ITEM_STATUS_FILTERS, ItemStatusFilter, e
  * A project's items with one status filter, read from the server a page at a time in key order (Load
  * more follows next_cursor). noFeatureOnly keeps only items that belong to no feature; showFeature adds
  * each item's feature. The owner keeps the status (in the URL or its own state): this list only asks
- * for a change. A revision bump reads the rows already shown again.
+ * for a change. A revision bump reads the rows already shown again, as many pages as that takes.
  */
 @Component({
   selector: 'app-project-item-list',
@@ -64,7 +64,7 @@ import { ITEM_PAGE_MAX, ITEM_PAGE_SIZE, ITEM_STATUS_FILTERS, ItemStatusFilter, e
     }
     @if (cursor()) {
       <div class="prj-more prj-items-more">
-        <button type="button" class="wrk-btn" [disabled]="loadingMore()" (click)="loadMore()">{{ loadingMore() ? 'Loading…' : 'Load more items' }}</button>
+        <button type="button" class="wrk-btn" [disabled]="loadingMore() || reading()" (click)="loadMore()">{{ loadingMore() ? 'Loading…' : 'Load more items' }}</button>
       </div>
     }
   `
@@ -86,6 +86,8 @@ export class ProjectItemListComponent {
   readonly cursor = signal<string | undefined>(undefined);
   readonly loaded = signal(false);
   readonly loadingMore = signal(false);
+  /** A first read or a refresh is in flight: Load more waits for it, so it never appends from a cursor the refresh replaces. */
+  readonly reading = signal(false);
   readonly error = signal('');
 
   readonly empty = computed(() => emptyItemsText(this.status(), this.noFeatureOnly()));
@@ -112,29 +114,39 @@ export class ProjectItemListComponent {
 
   private async load(fresh: boolean): Promise<void> {
     const generation = ++this.generation;
+    const wanted = fresh ? ITEM_PAGE_SIZE : Math.max(ITEM_PAGE_SIZE, this.items().length);
     if (fresh) {
       this.items.set([]);
       this.cursor.set(undefined);
       this.loaded.set(false);
     }
     this.loadingMore.set(false);
-    const limit = fresh ? ITEM_PAGE_SIZE : Math.min(ITEM_PAGE_MAX, Math.max(ITEM_PAGE_SIZE, this.items().length));
+    this.reading.set(true);
     try {
-      const page = await this.read(limit);
-      if (generation !== this.generation) return;
-      this.items.set(page.items);
-      this.cursor.set(page.next_cursor);
+      const items: ItemView[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await this.read(Math.min(ITEM_PAGE_MAX, wanted - items.length), cursor);
+        if (generation !== this.generation) return;
+        items.push(...page.items);
+        cursor = page.next_cursor;
+      } while (cursor && items.length < wanted);
+      this.items.set(items);
+      this.cursor.set(cursor);
       this.error.set('');
     } catch (error) {
       if (generation === this.generation) this.error.set(error instanceof Error ? error.message : String(error));
     } finally {
-      if (generation === this.generation) this.loaded.set(true);
+      if (generation === this.generation) {
+        this.loaded.set(true);
+        this.reading.set(false);
+      }
     }
   }
 
   async loadMore(): Promise<void> {
     const cursor = this.cursor();
-    if (!cursor || this.loadingMore()) return;
+    if (!cursor || this.loadingMore() || this.reading()) return;
     const generation = this.generation;
     this.loadingMore.set(true);
     try {
