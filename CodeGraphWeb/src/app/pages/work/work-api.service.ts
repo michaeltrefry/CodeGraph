@@ -18,6 +18,7 @@ import {
   SessionView,
   WORK_STATUSES,
   WorkChange,
+  WorkStatus,
   WorkApiError,
   WorkErrorBody
 } from './work.models';
@@ -83,6 +84,16 @@ export class WorkApiService {
       detail: 'full',
       status: WORK_STATUSES,
       ...filters
+    });
+  }
+
+  /**
+   * One page of the project's items, whole, in key order: statuses filter them (every status when
+   * empty); inFeature false keeps only items that belong to no feature, true only items in one.
+   */
+  itemPage(project: string, options: { statuses: readonly WorkStatus[]; inFeature?: boolean; limit: number; cursor?: string }): Promise<FindResult<ItemView>> {
+    return this.request('POST', '/find', {
+      project, kind: 'item', detail: 'full', status: options.statuses, in_feature: options.inFeature, limit: options.limit, cursor: options.cursor
     });
   }
 

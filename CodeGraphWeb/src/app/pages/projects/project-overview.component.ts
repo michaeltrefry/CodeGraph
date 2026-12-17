@@ -89,7 +89,10 @@ import { ProjectSignalsService, ReviewRow, inProgressItems, inProgressRow, itemT
             <span class="wrk-p-flight" [style.width.%]="bar().flight"></span>
           </div>
           <div class="wrk-row">
-            @for (c of counts(); track c.status) { <span class="wrk-chip" [attr.data-status]="c.status">{{ label(c.status) }} {{ c.count }}</span> }
+            @for (c of counts(); track c.status) {
+              <a class="wrk-chip prj-count" [attr.data-status]="c.status" [routerLink]="['/projects', p.key, 'items']" [queryParams]="{ status: c.status }"
+                [title]="'Show the ' + label(c.status) + ' items'">{{ label(c.status) }} {{ c.count }}</a>
+            }
           </div>
         </section>
 

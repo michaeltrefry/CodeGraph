@@ -38,13 +38,14 @@ describe('projects list mapping', () => {
     expect(toReviewCount(0, [])).toBe(0);
   });
 
-  it('reads breadcrumbs as Projects / name, plus Code reviews on that page', () => {
+  it('reads breadcrumbs as Projects / name, plus Code reviews or Items on those pages', () => {
     expect(projectCrumbs(['projects'], [project]).map(crumb => crumb.label)).toEqual(['Projects']);
     expect(projectCrumbs(['projects', 'W', 'work'], [project])).toEqual([
       { label: 'Projects', url: '/projects' },
       { label: 'Workbench', url: '/projects/W/overview' }
     ]);
     expect(projectCrumbs(['projects', 'W', 'code-reviews'], [project]).map(crumb => crumb.label)).toEqual(['Projects', 'Workbench', 'Code reviews']);
+    expect(projectCrumbs(['projects', 'W', 'items'], [project]).at(-1)).toEqual({ label: 'Items', url: '/projects/W/items' });
     expect(projectCrumbs(['projects', 'X', 'overview'], [project]).map(crumb => crumb.label)).toEqual(['Projects', 'X']);
   });
 });

@@ -233,6 +233,9 @@ public sealed class FindWorkRequest : ISessionArguments
     [Description("Key or id of a feature: its items.")]
     public string? Feature { get; init; }
 
+    [Description("true: only items in a feature. false: only items in no feature. Not with feature.")]
+    public bool? InFeature { get; init; }
+
     [Description("Items carrying this label (whole label, ignoring case).")]
     public string? Label { get; init; }
 

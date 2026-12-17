@@ -21,6 +21,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/projects/project-code-reviews.component').then(m => m.ProjectCodeReviewsComponent)
       },
       {
+        path: 'projects/:key/items',
+        loadComponent: () => import('./pages/projects/project-items.component').then(m => m.ProjectItemsComponent)
+      },
+      {
         path: 'projects/:key/:tab',
         loadComponent: () => import('./pages/projects/project-page.component').then(m => m.ProjectPageComponent)
       },

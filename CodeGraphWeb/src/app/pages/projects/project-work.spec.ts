@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { environment } from '../../../environments/environment';
 import { WorkApiService } from '../work/work-api.service';
 import { WorkLiveService } from '../work/work-live.service';
-import { MessageView, ProjectView, ResourceView, SessionView, WorkChange } from '../work/work.models';
+import { ItemView, MessageView, ProjectView, ResourceView, SessionView, WorkChange } from '../work/work.models';
 import { feature, featureSet, project, settle } from './project-fixtures';
 import { ProjectWorkComponent } from './project-work.component';
 
@@ -37,6 +37,7 @@ async function render(query: Record<string, string> = {}, over: Record<string, u
     resources: vi.fn().mockResolvedValue([resource]),
     messages: vi.fn().mockResolvedValue({ items: [question] }),
     items: vi.fn().mockResolvedValue([]),
+    itemPage: vi.fn().mockResolvedValue({ items: [] }),
     recentChanges: vi.fn().mockResolvedValue(changes),
     create: vi.fn().mockResolvedValue({ created: true }),
     ...over
@@ -73,7 +74,7 @@ describe('ProjectWorkComponent', () => {
   it('shows Blocked on you, Holds and waiters, Recent activity and Features, with Live sessions as the sidebar', async () => {
     const { root, api, streamMessages } = await render();
     const headings = [...root.querySelectorAll('h2')].map(h2 => h2.textContent?.replace(/\s+/g, ' ').trim());
-    expect(headings).toEqual(['Search tasks', 'Holds and waiters', 'Recent activity', 'Features', 'Live sessions 1']);
+    expect(headings).toEqual(['Search tasks', 'Holds and waiters', 'Recent activity', 'Features', 'Not in a feature', 'Live sessions 1']);
     // Live sessions is the sidebar; Holds and Recent activity sit between Blocked on you and Features, which can run long.
     expect(root.querySelector('.prj-work-side h2')?.textContent?.trim()).toBe('Live sessions 1');
     expect(root.querySelector('.prj-work-main > wrk-question-tabs .wrk-card')).not.toBeNull();
@@ -145,7 +146,7 @@ describe('ProjectWorkComponent', () => {
     expect(search.querySelector('.prj-when')?.getAttribute('title')).toBeTruthy();
     expect(root.querySelector('tr[data-key="W-F10"] .wrk-chip')?.getAttribute('data-status')).toBe('complete');
     expect(root.querySelector('tr[data-key="W-F3"] .prj-flags')).toBeNull();
-    expect([...root.querySelectorAll('.cg-segmented button')].map(button => button.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['All 5', 'Open 4', 'Complete 1', 'Closed 0']);
+    expect([...root.querySelectorAll('section[aria-labelledby="prj-h-features"] .cg-segmented button')].map(button => button.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['All 5', 'Open 4', 'Complete 1', 'Closed 0']);
     expect(root.querySelector('.prj-legend')?.textContent).toContain('in progress / in review');
     expect(root.querySelector('.prj-clear')).toBeNull();
   });
@@ -297,6 +298,7 @@ describe('ProjectWorkComponent', () => {
     await settle(fixture);
     expect(api.features).toHaveBeenCalledTimes(2);
     expect(api.sessions).toHaveBeenCalledTimes(2);
+    expect(api.itemPage).toHaveBeenCalledTimes(2);
   });
 
   it('creates a feature from the New feature dialog in the project', async () => {
@@ -310,6 +312,37 @@ describe('ProjectWorkComponent', () => {
     expect(api.create).toHaveBeenCalledWith({ project: 'W', feature: { title: 'Reports' }, idempotency_key: expect.stringMatching(/^ui-feature-/) });
     expect(root.querySelector('wrk-dialog')).toBeNull();
     expect(api.features).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists the open items that belong to no feature below Features, each linking to its item page', async () => {
+    const loose = (key: string, over: Partial<ItemView> = {}) =>
+      ({ kind: 'item', id: key, key, title: `Bug ${key}`, type: 'bug', status: 'in_review', priority: 'high', blocked: false, ...over }) as ItemView;
+    const itemPage = vi.fn().mockResolvedValue({ items: [loose('W-7'), loose('W-9', { status: 'ready', type: 'task', priority: 'low' })] });
+    const { root, click } = await render({}, { itemPage });
+    const section = root.querySelector('section[aria-labelledby="prj-h-loose"]')!;
+    // Features first, then Not in a feature.
+    const cards = [...root.querySelectorAll('.prj-work-main > section')];
+    expect(cards.indexOf(section)).toBe(cards.indexOf(root.querySelector('section[aria-labelledby="prj-h-features"]')!) + 1);
+    expect(itemPage).toHaveBeenCalledWith('W', { statuses: ['backlog', 'ready', 'in_progress', 'in_review'], inFeature: false, limit: 50, cursor: undefined });
+    expect([...section.querySelectorAll('th')].map(th => th.textContent?.trim())).toEqual(['Key', 'Type', 'Status', 'Priority', 'Title']);
+    const first = section.querySelector('tbody tr[data-key="W-7"]')!;
+    expect([...first.querySelectorAll('td')].map(td => td.textContent?.trim())).toEqual(['W-7', 'bug', 'in review', 'high', 'Bug W-7']);
+    expect([...first.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(['/work/items/W-7', '/work/items/W-7']);
+    expect(section.querySelector('[data-status="open"]')?.getAttribute('aria-pressed')).toBe('true');
+    // The Features table is not affected by these rows.
+    expect(root.querySelector('section[aria-labelledby="prj-h-features"] tbody tr[data-key="W-7"]')).toBeNull();
+
+    itemPage.mockResolvedValue({ items: [] });
+    await click(section.querySelector('[data-status="closed"]'));
+    expect(itemPage).toHaveBeenLastCalledWith('W', { statuses: ['closed'], inFeature: false, limit: 50, cursor: undefined });
+    expect(section.querySelector('[data-status="closed"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(section.querySelector('table')).toBeNull();
+    expect(section.querySelector('.prj-features-empty')?.textContent).toBe('No closed items outside a feature.');
+  });
+
+  it('says when every open item belongs to a feature', async () => {
+    const { root } = await render();
+    expect(root.querySelector('section[aria-labelledby="prj-h-loose"] .prj-features-empty')?.textContent).toBe('Every open item belongs to a feature.');
   });
 
   it('says when the project has no features yet', async () => {

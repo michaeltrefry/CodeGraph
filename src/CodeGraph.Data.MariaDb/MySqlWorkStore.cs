@@ -913,6 +913,9 @@ public sealed partial class MySqlWorkStore(
             parameters.Add("featureId", featureId);
         }
 
+        if (spec.InFeature is { } inFeature)
+            where.Add(inFeature ? "i.feature_id IS NOT NULL" : "i.feature_id IS NULL");
+
         if (spec.Label is { } label)
         {
             where.Add(LabelCondition);
