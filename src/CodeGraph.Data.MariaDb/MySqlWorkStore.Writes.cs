@@ -264,13 +264,19 @@ public sealed partial class MySqlWorkStore
         RunAsync([], async connection =>
         {
             var now = Now();
-            await using var transaction = await connection.BeginTransactionAsync(ct);
             // Save points (S5) reference the project, and a close locks the feature's items: hold the
-            // project's row before the feature's (project, feature, items, then knowledge).
-            if ((patch.Knowledge is { Count: > 0 } || patch.CloseReason is not null) &&
-                await connection.ExecuteScalarAsync<Guid?>(new CommandDefinition(
-                    "SELECT project_id FROM work_features WHERE id = @featureId", new { featureId }, transaction, cancellationToken: ct)) is { } featureProject)
-                await HoldProjectAsync(connection, transaction, featureProject, ct);
+            // project's row before the feature's (project, feature, items, then knowledge). A feature never
+            // changes project, so its project is read before the transaction: a read inside it would fix the
+            // REPEATABLE READ snapshot before the project lock, and an item a creator commits while this
+            // waits for that lock would then escape the close.
+            var holdProject = patch.Knowledge is { Count: > 0 } || patch.CloseReason is not null;
+            var featureProject = holdProject
+                ? await connection.ExecuteScalarAsync<Guid?>(new CommandDefinition(
+                    "SELECT project_id FROM work_features WHERE id = @featureId", new { featureId }, cancellationToken: ct))
+                : null;
+            await using var transaction = await connection.BeginTransactionAsync(ct);
+            if (featureProject is { } heldProject)
+                await HoldProjectAsync(connection, transaction, heldProject, ct);
             await AdvanceAsync(connection, transaction, "work_features", featureId, expectedVersion, now,
                 () => LoadFeatureViewAsync(connection, transaction, featureId, withCounts: false, ct), "Feature", ct);
 
