@@ -74,6 +74,7 @@ textarea.wrk-input { width: 100%; resize: vertical; font-family: inherit; }
 .wrk-error { background: var(--err-bg); border: 1px solid color-mix(in oklab, var(--sem-red) 50%, var(--border)); border-radius: var(--radius); padding: 8px 10px; color: var(--text); margin: 8px 0; font-size: var(--fs-sm); }
 .wrk-conflict { background: var(--warn-bg); border: 1px solid color-mix(in oklab, var(--sem-amber) 55%, var(--border)); border-radius: var(--radius); padding: 8px 10px; color: var(--text); margin: 8px 0; font-size: var(--fs-sm); }
 .wrk-ok { background: var(--ok-bg); border: 1px solid color-mix(in oklab, var(--sem-green) 50%, var(--border)); border-radius: var(--radius); padding: 6px 10px; color: var(--text); margin: 8px 0; font-size: var(--fs-sm); }
+.wrk-closed { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; color: var(--muted); margin: 8px 0; font-size: var(--fs-sm); }
 .wrk-live { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--muted); }
 .wrk-live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--sem-green); }
 .wrk-live[data-state="off"]::before { background: var(--faint); }

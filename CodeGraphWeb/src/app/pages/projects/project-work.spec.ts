@@ -145,7 +145,7 @@ describe('ProjectWorkComponent', () => {
     expect(search.querySelector('.prj-when')?.getAttribute('title')).toBeTruthy();
     expect(root.querySelector('tr[data-key="W-F10"] .wrk-chip')?.getAttribute('data-status')).toBe('complete');
     expect(root.querySelector('tr[data-key="W-F3"] .prj-flags')).toBeNull();
-    expect([...root.querySelectorAll('.cg-segmented button')].map(button => button.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['All 5', 'Open 4', 'Complete 1']);
+    expect([...root.querySelectorAll('.cg-segmented button')].map(button => button.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['All 5', 'Open 4', 'Complete 1', 'Closed 0']);
     expect(root.querySelector('.prj-legend')?.textContent).toContain('in progress / in review');
     expect(root.querySelector('.prj-clear')).toBeNull();
   });

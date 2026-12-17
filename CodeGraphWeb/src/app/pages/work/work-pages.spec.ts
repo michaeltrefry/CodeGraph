@@ -185,6 +185,32 @@ describe('WorkFeatureComponent board', () => {
     expect(update).toHaveBeenCalledWith('W-3', { expected_version: 1, status: 'complete' });
   });
 
+  it('closes the feature with a reason through update_work', async () => {
+    const update = vi.fn().mockResolvedValue({ feature: { ...feature, status: 'closed' } });
+    const { fixture, root } = await render(update);
+    const open = [...root.querySelectorAll('.wrk-head button')].find(button => button.textContent?.trim() === 'Close feature') as HTMLButtonElement;
+    open.click();
+    fixture.detectChanges();
+    fixture.componentInstance.closeReason = '  Superseded by W-F2.  ';
+    await fixture.componentInstance.close();
+    expect(update).toHaveBeenCalledWith('W-F1', { expected_version: feature.version, close: { reason: 'Superseded by W-F2.' } });
+  });
+
+  it('shows a closed feature with who closed it and why, and offers Reopen instead of New item and Close', async () => {
+    const closed = { ...feature, status: 'closed' as const, closed_by: 'michael', closed_at: '2026-12-01T00:00:00Z', close_reason: 'Not needed any more' };
+    const update = vi.fn().mockResolvedValue({ feature: { ...feature, status: 'open' } });
+    const { fixture, root } = await render(update, closed);
+    const banner = root.querySelector('.wrk-closed')!;
+    expect(banner.textContent).toContain('michael');
+    expect(banner.textContent).toContain('Not needed any more');
+    const labels = [...root.querySelectorAll('.wrk-head button')].map(button => button.textContent?.trim());
+    expect(labels).toContain('Reopen feature');
+    expect(labels).not.toContain('New item');
+    expect(labels).not.toContain('Close feature');
+    await fixture.componentInstance.reopen();
+    expect(update).toHaveBeenCalledWith('W-F1', { expected_version: closed.version, reopen: true });
+  });
+
   it('filters by claimed-by', async () => {
     const all = fiftyItemFeature();
     const api = { get: vi.fn().mockResolvedValue(feature), items: vi.fn().mockResolvedValue(all), recentChanges: vi.fn().mockResolvedValue([]), update: vi.fn() };
