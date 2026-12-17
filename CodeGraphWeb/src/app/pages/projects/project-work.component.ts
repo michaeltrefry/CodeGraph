@@ -15,6 +15,8 @@ import {
   DEFAULT_FEATURE_FILTER, FEATURE_SORTS, FeatureFilter, FeatureSort, FeatureStatusFilter, clearFilters, featureTable, filterFromParams,
   filterToParams, fullDate, hasFilters, requirementCountLabel, shownText, sortByColumn
 } from './feature-filter';
+import { ItemStatusFilter } from './item-list';
+import { ProjectItemListComponent } from './project-item-list.component';
 
 interface Column { label: string; sort: FeatureSort | null; cls: string }
 
@@ -30,13 +32,13 @@ const COLUMNS: Column[] = [
 
 /**
  * The Work tab: what waits on a person, who is working, the project's features (filtered and sorted
- * through the URL's query params), holds and waiters, and recent activity. The page owns the head and
+ * through the URL's query params), the items that belong to no feature, holds and waiters, and recent activity. The page owns the head and
  * the change feed; this tab reads its own data again whenever revision changes.
  */
 @Component({
   selector: 'app-project-work',
   standalone: true,
-  imports: [RouterLink, AgoPipe, ErrorComponent, DialogComponent, FeatureFormComponent, WorkQuestionTabsComponent, SessionListComponent, ResourcesComponent, ActivityComponent, WorkItemSearchComponent],
+  imports: [RouterLink, AgoPipe, ErrorComponent, DialogComponent, FeatureFormComponent, WorkQuestionTabsComponent, SessionListComponent, ResourcesComponent, ActivityComponent, WorkItemSearchComponent, ProjectItemListComponent],
   styleUrl: './projects.scss',
   template: `
     @let p = project();
@@ -171,6 +173,13 @@ const COLUMNS: Column[] = [
               <span><i data-k="flight"></i>in progress / in review</span>
             </div>
           </section>
+
+          <!-- Items with no feature have no row in Features: they are listed here. -->
+          <section class="wrk-card prj-features prj-loose" aria-labelledby="prj-h-loose">
+            <div class="prj-features-head"><h2 id="prj-h-loose">Not in a feature</h2></div>
+            <app-project-item-list [project]="p.key" [revision]="revision()" [status]="looseStatus()" [noFeatureOnly]="true"
+              label="Items not in a feature" (statusChange)="looseStatus.set($event)" />
+          </section>
         </div>
 
         <aside class="prj-work-side">
@@ -217,6 +226,8 @@ export class ProjectWorkComponent extends WorkPageBase implements OnDestroy {
   readonly featuresLoaded = signal(false);
   readonly featuresError = signal('');
   readonly creating = signal(false);
+  /** The status filter of Not in a feature: open items until someone picks another. */
+  readonly looseStatus = signal<ItemStatusFilter>('open');
 
   readonly filter = signal<FeatureFilter>({ ...DEFAULT_FEATURE_FILTER });
   readonly table = computed(() => featureTable(this.features(), this.filter()));
@@ -294,6 +305,7 @@ export class ProjectWorkComponent extends WorkPageBase implements OnDestroy {
     this.featuresError.set('');
     this.feed.set([]);
     this.creating.set(false);
+    this.looseStatus.set('open');
     this.featureKey.reset();
     this.stopStream = this.live.streamMessages(key, () => this.refresh.call(), undefined, () => this.refresh.call());
   }

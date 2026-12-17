@@ -84,6 +84,10 @@ a.wrk-tab {
 .prj-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
 .prj-h-link { font-size: var(--fs-sm); font-weight: 400; white-space: nowrap; }
+// The Overview's status counts open the items they count.
+a.wrk-chip.prj-count { text-decoration: none; cursor: pointer; }
+a.wrk-chip.prj-count:hover { text-decoration: underline; }
+a.wrk-chip.prj-count:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 .prj-about {
   margin: 0 0 10px;
@@ -356,6 +360,20 @@ a.wrk-tab {
 .prj-when { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
 
 .prj-features-empty { padding: 32px 16px; text-align: center; color: var(--muted); font-size: var(--fs-md); }
+
+// ---- item lists (Not in a feature, the Items page) ----
+.prj-itable {
+  th.prj-col-title { min-width: 260px; }
+  td.prj-col-title a { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+  td a.wrk-key { white-space: nowrap; }
+  .prj-item-feature { font-size: var(--fs-sm); color: var(--text-2); min-width: 180px; }
+  .prj-item-feature a { color: var(--text-2); }
+}
+.prj-items-more { padding: 12px 14px; border-top: 1px solid var(--hairline); }
+.prj-items-page .prj-filters { padding-top: 12px; }
+// Eight statuses: on a narrow column the choices wrap rather than squeeze.
+.prj-item-status { flex-wrap: wrap; max-width: 100%; }
+.prj-item-status button { white-space: nowrap; }
 
 .prj-legend {
   display: flex;

@@ -71,6 +71,58 @@ public sealed class WorkTrackingMariaDbTests(WorkDatabase db) : IClassFixture<Wo
     }
 
     [Fact]
+    public async Task Find_work_in_feature_false_lists_only_items_with_no_feature_and_true_only_items_in_one()
+    {
+        var project = await db.NewProjectAsync("IF");
+        await db.CallAsync(WorkTools.CreateWork, new
+        {
+            project,
+            idempotency_key = "plan-if",
+            plan = new
+            {
+                features = new object[] { new { @ref = "a", title = "A" } },
+                items = new object[]
+                {
+                    new { @ref = "a1", title = "In A", status = "in_review", feature = "a" },
+                    new { @ref = "a2", title = "Also in A", status = "complete", feature = "a" }
+                }
+            }
+        });
+        var loose = Key(await db.NewItemAsync(project, "Loose bug", status: "in_review"));
+        var looseDone = Key(await db.NewItemAsync(project, "Loose done", status: "complete"));
+        var looseClosed = Key(await db.NewItemAsync(project, "Loose closed", status: "closed"));
+
+        async Task<string[]> FindAsync(object arguments) =>
+            (await db.CallAsync(WorkTools.FindWork, arguments)).GetProperty("items").EnumerateArray().Select(Key).ToArray();
+
+        (await FindAsync(new { project, in_feature = false })).ShouldBe([loose, looseDone]);
+        (await FindAsync(new { project, in_feature = false, status = new[] { "closed" } })).ShouldBe([looseClosed]);
+        (await FindAsync(new { project, in_feature = false, status = new[] { "in_review" } })).ShouldBe([loose]);
+        (await FindAsync(new { project, in_feature = true })).ShouldBe([$"{project}-1", $"{project}-2"]);
+        // Without in_feature every item is listed, in a feature or not.
+        (await FindAsync(new { project, status = new[] { "in_review" } })).ShouldBe([$"{project}-1", loose]);
+
+        // Paging keeps the filter: one row a page, next_cursor to the second.
+        var first = await db.CallAsync(WorkTools.FindWork, new { project, in_feature = false, limit = 1 });
+        first.GetProperty("items").EnumerateArray().Select(Key).ShouldBe([loose]);
+        (await FindAsync(new { project, in_feature = false, limit = 1, cursor = first.GetProperty("next_cursor").GetString() })).ShouldBe([looseDone]);
+
+        // Full rows carry no feature for these items, and the feature for the others.
+        var full = (await db.CallAsync(WorkTools.FindWork, new { project, detail = "full", status = new[] { "in_review" } })).GetProperty("items").EnumerateArray().ToList();
+        full[0].GetProperty("feature").GetProperty("key").GetString().ShouldBe($"{project}-F1");
+        (!full[1].TryGetProperty("feature", out var none) || none.ValueKind == JsonValueKind.Null).ShouldBeTrue();
+
+        var both = await Should.ThrowAsync<WorkException>(() => db.CallAsync(WorkTools.FindWork, new { project, feature = $"{project}-F1", in_feature = true }));
+        both.Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+        both.Message.ShouldContain("not both");
+        var features = await Should.ThrowAsync<WorkException>(() => db.CallAsync(WorkTools.FindWork, new { project, kind = "feature", in_feature = false }));
+        features.Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+        features.Message.ShouldContain("in_feature");
+        (await Should.ThrowAsync<WorkException>(() => db.CallAsync(WorkTools.FindWork, new { project, in_feature = "none" }))).Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+        (await Should.ThrowAsync<WorkException>(() => db.CallAsync(WorkTools.FindWork, new { project, feature = "none" }))).Code.ShouldBe(WorkErrorCodes.NotFound);
+    }
+
+    [Fact]
     public async Task A_plan_is_imported_in_one_call_and_an_item_is_driven_from_ready_to_complete_with_every_write_once_in_order_in_the_feed()
     {
         var project = await db.NewProjectAsync("PL", "sceneworks");

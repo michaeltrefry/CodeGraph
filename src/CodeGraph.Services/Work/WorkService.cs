@@ -618,7 +618,7 @@ public sealed partial class WorkService(
         var itemOnly = new[]
         {
             ("status", request.Status is not null), ("type", request.Type is not null), ("priority", request.Priority is not null),
-            ("repository", request.Repository is not null), ("feature", request.Feature is not null), ("label", request.Label is not null),
+            ("repository", request.Repository is not null), ("feature", request.Feature is not null), ("in_feature", request.InFeature is not null), ("label", request.Label is not null),
             ("ready", request.Ready is not null), ("claimed", request.Claimed is not null)
         }.Where(entry => entry.Item2).Select(entry => entry.Item1).ToList();
         if (kind != WorkEntityKind.Item && itemOnly.Count > 0)
@@ -636,6 +636,8 @@ public sealed partial class WorkService(
             await RequireSessionProjectAsync(session, project.Id, ct);
         }
 
+        if (request.Feature is not null && request.InFeature is not null)
+            throw WorkException.Invalid("Pass feature or in_feature, not both: feature lists the items of one feature, in_feature the items in any feature (true) or in none (false).");
         Guid? featureId = request.Feature is { } feature ? (await RequireOfProjectAsync(feature, WorkEntityKind.Feature, project!, "feature", ct)).Id : null;
         var after = request.Cursor is { } cursor ? DecodeFindCursor(cursor, kind) : null;
         var words = (request.Text ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -644,7 +646,7 @@ public sealed partial class WorkService(
 
         var result = await Store.FindAsync(new FindWorkSpec(
             kind, project?.Id, request.Status, request.Type, request.Priority, OptionalName(request.Repository, "repository"), featureId,
-            request.Label?.Trim(), request.Ready, request.Claimed, words, request.Detail ?? WorkDetail.Summary, limit, after), ct);
+            request.Label?.Trim(), request.Ready, request.Claimed, words, request.Detail ?? WorkDetail.Summary, limit, after, request.InFeature), ct);
         return result with { NextCursor = result.NextCursor is { } next ? EncodeCursor(FindCursorKind, $"{WorkJson.Name(kind)}.{next}") : null };
     }
 

@@ -131,6 +131,15 @@ describe('ProjectPageComponent', () => {
     expect(root.querySelector('a[href="/projects/W/code-reviews"]')?.textContent).toContain('All code reviews');
     expect(root.querySelector('.prj-h-link[href="/projects/W/work"]')?.textContent).toContain('Open Work');
 
+    // Each status count opens the list of exactly those items.
+    const counts = [...root.querySelectorAll<HTMLAnchorElement>('a.prj-count')];
+    expect(counts.map(count => [count.textContent?.trim(), count.getAttribute('href')])).toEqual([
+      ['complete 3', '/projects/W/items?status=complete'],
+      ['closed 1', '/projects/W/items?status=closed'],
+      ['in progress 2', '/projects/W/items?status=in_progress'],
+      ['in review 1', '/projects/W/items?status=in_review'],
+      ['ready 3', '/projects/W/items?status=ready']
+    ]);
     const stats = [...root.querySelectorAll('.prj-stat')].map(stat => [...stat.children].map(part => part.textContent?.trim()).join(' '));
     expect(stats).toEqual(['40% finished', '3 in flight', '2 open features']);
     expect([...root.querySelectorAll('.prj-repo')].map(repo => [...repo.children].map(part => part.textContent?.trim()).join(' '))).toEqual(['codegraph owned', 'shared-lib dependency']);

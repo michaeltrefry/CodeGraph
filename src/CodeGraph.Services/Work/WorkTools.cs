@@ -100,7 +100,7 @@ public static class WorkTools
             ReadOnly: true, Idempotent: true),
         new(FindWork, "Find Work", typeof(FindWorkRequest),
             "List items (default), features or projects: one line per row (id, key, title, status, priority, blocked, claimed_by, version) unless detail is full. " +
-            "Items and features need project. Closed items are left out unless status names closed; a closed feature is listed with status closed. ready true lists what next_work could hand out now. " +
+            "Items and features need project. Closed items are left out unless status names closed; a closed feature is listed with status closed. ready true lists what next_work could hand out now; in_feature false lists the items that belong to no feature. " +
             "Pages of limit rows with next_cursor (left out on the last page), in key order." + Errors,
             ReadOnly: true, Idempotent: true),
         new(UpdateWork, "Update Work", typeof(UpdateWorkRequest),

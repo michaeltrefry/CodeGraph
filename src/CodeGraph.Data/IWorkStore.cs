@@ -421,4 +421,6 @@ public sealed record FindWorkSpec(
     WorkDetail Detail,
     int Limit,
     // Items and features page by number, projects by key: the last one of the previous page.
-    string? After);
+    string? After,
+    // true: only items in a feature; false: only items in none.
+    bool? InFeature = null);
