@@ -228,4 +228,45 @@ public sealed class FeatureCloseMariaDbTests(WorkDatabase db) : IClassFixture<Wo
         added.GetProperty("status").GetString().ShouldBe("closed");
         added.GetProperty("comments").EnumerateArray().Last().GetProperty("body").GetString()!.ShouldContain("Not needed.");
     }
+
+    [Fact]
+    public async Task A_claim_committed_while_the_close_waits_for_the_item_is_released_and_its_holder_told()
+    {
+        var (project, feature, items) = await NewFeatureAsync("FQ");
+        var holder = (await db.CallAsync(WorkTools.StartSession, new { project, harness = "codex" }, "michael")).GetProperty("session").GetProperty("id").GetString()!;
+        var number = int.Parse(items["a"][(items["a"].LastIndexOf('-') + 1)..]);
+        await using var claimer = new MySqlConnection(db.ConnectionString);
+        await claimer.OpenAsync();
+        await using var transaction = await claimer.BeginTransactionAsync();
+        // Stands in for a claim in flight: it holds item a's row until it commits the claim.
+        const string Item = "id = (SELECT id FROM (SELECT i.id FROM work_items i JOIN work_projects p ON p.id = i.project_id WHERE p.project_key = @project AND i.number = @number) a)";
+        await claimer.ExecuteAsync($"UPDATE work_items SET version = version WHERE {Item}", new { project, number }, transaction);
+        var close = CloseAsync(feature, "Dropped.");
+
+        await using var observer = new MySqlConnection(db.ConnectionString);
+        await observer.OpenAsync();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var waiting = false;
+        while (!waiting && DateTime.UtcNow < deadline)
+        {
+            waiting = await observer.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS(SELECT 1 FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND INFO LIKE 'SELECT i.id FROM work_items i WHERE i.feature_id%')");
+            if (!waiting) await Task.Delay(10);
+        }
+        try
+        {
+            waiting.ShouldBeTrue("the close must be waiting for the item locks");
+            await claimer.ExecuteAsync(
+                $"UPDATE work_items SET claim_holder = 'michael', claim_holder_kind = 'agent', claim_marker = @holder, claim_session_id = @holder, " +
+                $"claimed_at = UTC_TIMESTAMP(6), claim_expires_at = '2999-01-01' WHERE {Item}", new { project, number, holder }, transaction);
+        }
+        finally { await transaction.CommitAsync(); }
+
+        (await close.WaitAsync(TimeSpan.FromSeconds(10))).GetProperty("status").GetString().ShouldBe("closed");
+        var item = await db.CallAsync(WorkTools.GetWork, new { id = items["a"] });
+        item.GetProperty("status").GetString().ShouldBe("closed");
+        item.TryGetProperty("claim", out _).ShouldBeFalse();
+        var notice = (await db.CallAsync(WorkTools.GetBriefing, new { session_id = holder }, "michael")).GetProperty("notices").EnumerateArray().Single();
+        (notice.GetProperty("kind").GetString(), notice.GetProperty("item").GetString()).ShouldBe(("changed_by_replan", items["a"]));
+    }
 }
