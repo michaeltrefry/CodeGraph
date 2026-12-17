@@ -297,7 +297,11 @@ public sealed record FeaturePatchSpec(
     IReadOnlyList<string>? AcceptanceTests = null,
     bool ClearAcceptanceTests = false,
     // The save-point fields (S5), linked to the feature.
-    IReadOnlyList<KnowledgeSpec>? Knowledge = null);
+    IReadOnlyList<KnowledgeSpec>? Knowledge = null,
+    // Close the feature as no longer needed, with this reason: its unfinished items close with it (CG-184).
+    string? CloseReason = null,
+    // Reopen a closed feature: its status is derived again; its items stay as they are.
+    bool Reopen = false);
 
 public sealed record NewItemSpec(
     string Title,

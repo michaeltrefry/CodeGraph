@@ -94,13 +94,13 @@ public static class WorkTools
             "touches, attempts (execution attempts: holder, outcome active, superseded, abandoned, complete or closed, branch and PR links; the latest three and attempt_count, " +
             "detail full: all), merged_awaiting_acceptance, acceptance_report, open_messages and questions (the item's newest questions and requests, open and closed, each with state, resolved_by, resolved_at and answer: the text of the reply that closed it). When the human explicitly answers one of those questions in chat, match it by id and record the decision with post (relayed_from_chat true). A feature carries its documents, item counts, goals, requirements " +
             "(active or dropped with the decision, linked_item_count: all items inheriting it, covered_by: the complete items inheriting it), " +
-            "acceptance_tests, and the derived status: complete only when it has " +
+            "acceptance_tests, and its status: closed (with closed_by, closed_at and close_reason) once someone closed it as no longer needed, otherwise derived: complete only when it has " +
             "items, all are complete or closed, one at least is complete and every active requirement is covered (completion lists what is missing). " +
             "A project carries its goals, repositories and item counts. Every object carries version, the expected_version of update_work." + Errors,
             ReadOnly: true, Idempotent: true),
         new(FindWork, "Find Work", typeof(FindWorkRequest),
             "List items (default), features or projects: one line per row (id, key, title, status, priority, blocked, claimed_by, version) unless detail is full. " +
-            "Items and features need project. Closed items are left out unless status names closed. ready true lists what next_work could hand out now. " +
+            "Items and features need project. Closed items are left out unless status names closed; a closed feature is listed with status closed. ready true lists what next_work could hand out now. " +
             "Pages of limit rows with next_cursor (left out on the last page), in key order." + Errors,
             ReadOnly: true, Idempotent: true),
         new(UpdateWork, "Update Work", typeof(UpdateWorkRequest),
@@ -111,7 +111,7 @@ public static class WorkTools
             "record a handoff, and claim, renew or release it (claims are advisory and do not stop other writes). Complete is set only here, by the agent or person " +
             "who judges the work done, optionally with acceptance_report (summary and the state and evidence of named criteria; not validated); a merge only flags " +
             "merged_awaiting_acceptance. A feature takes goals, requirements (an active one left out must be in drop_requirements with a decision) and " +
-            "acceptance_tests; an item takes goal, acceptance_criteria (at most 10; 0 allowed for backward compatibility), inherits (requirements of its feature) and touches. With session_id a claim is the session's and lasts " +
+            "acceptance_tests, and close (with a reason: it is no longer needed; its unfinished items close with it and their holders are told; it then takes no items and next_work hands out none of its items) or reopen; an item takes goal, acceptance_criteria (at most 10; 0 allowed for backward compatibility), inherits (requirements of its feature) and touches. With session_id a claim is the session's and lasts " +
             "while the session is live (leave marker and ttl_seconds out); a retried claim the session already holds answers it. A session whose claim on the item " +
             "lapsed is refused claim_lost until it reclaims the unclaimed item (claim) or lets go of it (release_claim). Answers the object as it is after the write, " +
             "with its new version." + SavePoints + Sessions + Errors,

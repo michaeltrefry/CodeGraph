@@ -86,13 +86,15 @@ public enum AttemptOutcome
 }
 
 /// <summary>
-/// The derived status of a feature: complete when it has items, every item is complete or closed,
-/// at least one is complete, and every active requirement is inherited by a complete item.
+/// The status of a feature: closed when someone closed it as no longer needed; otherwise derived:
+/// complete when it has items, every item is complete or closed, at least one is complete, and every
+/// active requirement is inherited by a complete item.
 /// </summary>
 public enum FeatureStatus
 {
     Open,
-    Complete
+    Complete,
+    Closed
 }
 
 /// <summary>
