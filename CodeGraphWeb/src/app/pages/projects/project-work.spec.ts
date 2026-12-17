@@ -9,7 +9,7 @@ import { environment } from '../../../environments/environment';
 import { WorkApiService } from '../work/work-api.service';
 import { WorkLiveService } from '../work/work-live.service';
 import { MessageView, ProjectView, ResourceView, SessionView, WorkChange } from '../work/work.models';
-import { featureSet, project, settle } from './project-fixtures';
+import { feature, featureSet, project, settle } from './project-fixtures';
 import { ProjectWorkComponent } from './project-work.component';
 
 const session: SessionView = { id: 's1', project_key: 'W', identity: 'michael', harness: 'claude-code', model: 'opus', host: 'mac', intent: 'Build the tab', live: true, started_at: '2026-01-02T00:00:00Z', last_seen_at: '2026-01-02T00:01:00Z' };
@@ -148,6 +148,15 @@ describe('ProjectWorkComponent', () => {
     expect([...root.querySelectorAll('.cg-segmented button')].map(button => button.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['All 5', 'Open 4', 'Complete 1', 'Closed 0']);
     expect(root.querySelector('.prj-legend')?.textContent).toContain('in progress / in review');
     expect(root.querySelector('.prj-clear')).toBeNull();
+  });
+
+  it('shows a closed feature under All with a closed chip and no coverage flags', async () => {
+    const closed = feature('W-F9', { status: 'closed', closed_by: 'michael', close_reason: 'Not needed',
+      completion: { items: 2, finished: 2, complete: 0, uncovered_requirements: ['E1'] },
+      requirements: [{ id: 'E1', text: 'Something', state: 'active', linked_item_count: 1 }] });
+    const { root } = await render({}, { features: vi.fn().mockResolvedValue([...featureSet(), closed]) });
+    expect(root.querySelector('tr[data-key="W-F9"] .wrk-chip')?.getAttribute('data-status')).toBe('closed');
+    expect(root.querySelector('tr[data-key="W-F9"] .prj-flags')).toBeNull();
   });
 
   it('sorts by header clicks: the active column flips, a new one sorts descending, the key ascending', async () => {

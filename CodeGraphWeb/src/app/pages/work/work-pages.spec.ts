@@ -185,18 +185,35 @@ describe('WorkFeatureComponent board', () => {
     expect(update).toHaveBeenCalledWith('W-3', { expected_version: 1, status: 'complete' });
   });
 
-  it('closes the feature with a reason through update_work', async () => {
-    const update = vi.fn().mockResolvedValue({ feature: { ...feature, status: 'closed' } });
-    const { fixture, root } = await render(update);
-    const open = [...root.querySelectorAll('.wrk-head button')].find(button => button.textContent?.trim() === 'Close feature') as HTMLButtonElement;
-    open.click();
+  it('closes the feature through the dialog: a reason is required, the dialog closes and the page shows it closed', async () => {
+    const closed = { ...feature, status: 'closed' as const, version: 2, closed_by: 'michael', closed_at: '2026-12-01T00:00:00Z', close_reason: 'Superseded by W-F2.' };
+    const update = vi.fn().mockResolvedValue({ feature: closed });
+    const { fixture, api, root } = await render(update);
+    const headButton = (label: string) => [...root.querySelectorAll('.wrk-head button')].find(button => button.textContent?.trim() === label) as HTMLButtonElement | undefined;
+    headButton('Close feature')!.click();
     fixture.detectChanges();
-    fixture.componentInstance.closeReason = '  Superseded by W-F2.  ';
-    await fixture.componentInstance.close();
+    const textarea = root.querySelector('textarea[name="closeReason"]') as HTMLTextAreaElement;
+    const submit = root.querySelector('.wrk-dialog button[type="submit"]') as HTMLButtonElement;
+    textarea.value = '   ';
+    textarea.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    expect(submit.disabled).toBe(true);
+
+    textarea.value = '  Superseded by W-F2.  ';
+    textarea.dispatchEvent(new Event('input'));
+    await settle(fixture);
+    expect(submit.disabled).toBe(false);
+    api.get.mockResolvedValue(closed);
+    submit.click();
+    await settle(fixture);
+
     expect(update).toHaveBeenCalledWith('W-F1', { expected_version: feature.version, close: { reason: 'Superseded by W-F2.' } });
+    expect(root.querySelector('textarea[name="closeReason"]')).toBeNull();
+    expect(root.querySelector('.wrk-closed')?.textContent).toContain('Superseded by W-F2.');
+    expect(headButton('Reopen feature')).toBeDefined();
   });
 
-  it('shows a closed feature with who closed it and why, and offers Reopen instead of New item and Close', async () => {
+  it('shows a closed feature with who closed it and why, offers Reopen instead of New item, Close and Re-plan', async () => {
     const closed = { ...feature, status: 'closed' as const, closed_by: 'michael', closed_at: '2026-12-01T00:00:00Z', close_reason: 'Not needed any more' };
     const update = vi.fn().mockResolvedValue({ feature: { ...feature, status: 'open' } });
     const { fixture, root } = await render(update, closed);
@@ -204,10 +221,11 @@ describe('WorkFeatureComponent board', () => {
     expect(banner.textContent).toContain('michael');
     expect(banner.textContent).toContain('Not needed any more');
     const labels = [...root.querySelectorAll('.wrk-head button')].map(button => button.textContent?.trim());
-    expect(labels).toContain('Reopen feature');
     expect(labels).not.toContain('New item');
     expect(labels).not.toContain('Close feature');
-    await fixture.componentInstance.reopen();
+    expect([...root.querySelectorAll('.wrk-tab')].map(tab => tab.textContent?.trim())).not.toContain('Re-plan');
+    ([...root.querySelectorAll('.wrk-head button')].find(button => button.textContent?.trim() === 'Reopen feature') as HTMLButtonElement).click();
+    await settle(fixture);
     expect(update).toHaveBeenCalledWith('W-F1', { expected_version: closed.version, reopen: true });
   });
 

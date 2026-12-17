@@ -146,6 +146,7 @@ describe('query params', () => {
     const params = filterToParams(filter);
     expect(params).toEqual({ q: 'Search box', status: 'open', inprog: '1', uncovered: '1', by: 'alice', sort: 'remaining', dir: 'asc' });
     expect(filterFromParams(convertToParamMap(params))).toEqual(filter);
+    expect(filterFromParams(convertToParamMap({ status: 'closed' })).status).toBe('closed');
 
     for (const sort of ['updated', 'created', 'pct', 'remaining', 'key'] as FeatureSort[]) {
       for (const dir of ['asc', 'desc'] as const) {

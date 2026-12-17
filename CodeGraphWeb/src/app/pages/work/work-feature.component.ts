@@ -29,7 +29,7 @@ type Tab = 'board' | 'graph' | 'progress' | 'docs' | 'plan';
           <span class="wrk-live" [attr.data-state]="feedError() ? 'off' : 'on'">{{ feedError() ? 'reconnecting' : 'live' }}</span>
           <span class="wrk-grow"></span>
           @if (f.status === 'closed') {
-            <button type="button" class="wrk-btn" (click)="reopen()">Reopen feature</button>
+            <button type="button" class="wrk-btn" [disabled]="busy()" (click)="reopen()">Reopen feature</button>
           } @else {
             <button type="button" class="wrk-btn" (click)="dialog.set('item')">New item</button>
             <button type="button" class="wrk-btn" (click)="closeReason = ''; dialog.set('close')">Close feature</button>
@@ -37,14 +37,16 @@ type Tab = 'board' | 'graph' | 'progress' | 'docs' | 'plan';
           <button type="button" class="wrk-btn" (click)="dialog.set('edit')">Edit feature</button>
         </div>
         @if (f.status === 'closed') {
-          <div class="wrk-closed" role="status">Closed by <wrk-actor [actor]="{ name: f.closed_by ?? '' }" /> {{ f.closed_at | ago }}: {{ f.close_reason }}</div>
+          <div class="wrk-closed" role="note">Closed by {{ f.closed_by || 'unknown' }} {{ f.closed_at | ago }}: {{ f.close_reason }}</div>
         }
         <wrk-error [error]="error()" (reload)="reload()" />
         @if (notice()) { <div class="wrk-ok">{{ notice() }}</div> }
 
         <div class="wrk-tabs" role="tablist" aria-label="Feature views">
           @for (t of tabs; track t.id) {
+            @if (t.id !== 'plan' || f.status !== 'closed') {
             <button type="button" role="tab" class="wrk-tab" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+            }
           }
         </div>
 
@@ -196,8 +198,9 @@ type Tab = 'board' | 'graph' | 'progress' | 'docs' | 'plan';
               <form class="wrk-form" (ngSubmit)="close()">
                 <p class="wrk-sub">Closing marks the feature as no longer needed. Its unfinished items close with it; complete items stay complete. You can reopen it later.</p>
                 <label>Reason <textarea class="wrk-input" name="closeReason" rows="3" maxlength="2000" required [(ngModel)]="closeReason"></textarea></label>
+                <wrk-error [error]="error()" (reload)="reload()" />
                 <div class="wrk-form-row">
-                  <button type="submit" class="wrk-btn" [disabled]="!closeReason.trim()">Close feature</button>
+                  <button type="submit" class="wrk-btn wrk-btn-primary" [disabled]="busy() || !closeReason.trim()">Close feature</button>
                   <button type="button" class="wrk-btn" (click)="dialog.set('')">Cancel</button>
                 </div>
               </form>
@@ -375,6 +378,7 @@ export class WorkFeatureComponent extends WorkPageBase implements OnInit, OnDest
     if (!reason) return;
     if (await this.run(() => this.api.update(feature.key, { expected_version: feature.version, close: { reason } }), 'Feature closed.')) {
       this.dialog.set('');
+      if (this.tab() === 'plan') this.tab.set('board');
       await this.reload();
     }
   }

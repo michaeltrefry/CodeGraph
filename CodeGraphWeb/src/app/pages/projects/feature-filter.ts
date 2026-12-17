@@ -61,7 +61,8 @@ export interface FeatureRow {
 
 export function featureRow(feature: FeatureView): FeatureRow {
   const totals = itemTotals(feature.item_counts);
-  const uncovered = new Set(feature.completion?.uncovered_requirements);
+  // A closed feature no longer needs its requirements covered: it raises no coverage flags.
+  const uncovered = new Set(feature.status === 'closed' ? [] : feature.completion?.uncovered_requirements);
   const unlinked = feature.requirements?.filter(r => uncovered.has(r.id) && r.linked_item_count === 0).length ?? 0;
   const linkedWithoutComplete = feature.requirements?.filter(r => uncovered.has(r.id) && (r.linked_item_count ?? 0) > 0).length ?? 0;
   return {
