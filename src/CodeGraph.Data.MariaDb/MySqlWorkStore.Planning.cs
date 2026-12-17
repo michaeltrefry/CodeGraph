@@ -1086,10 +1086,15 @@ public sealed partial class MySqlWorkStore
     private async Task<List<PendingChange>> CloseFeatureItemsAsync(MySqlConnection connection, MySqlTransaction transaction, string featureKey, Guid featureId,
         string reason, WorkActor actor, DateTime now, CancellationToken ct)
     {
-        var rows = (await connection.QueryAsync<ItemRow>(new CommandDefinition(
-            $"SELECT {ItemColumns} FROM work_items i JOIN work_projects p ON p.id = i.project_id " +
-            "WHERE i.feature_id = @featureId AND i.status NOT IN ('complete', 'closed') ORDER BY i.number FOR UPDATE",
-            new { featureId }, transaction, cancellationToken: ct))).ToList();
+        // Lock only the item rows, in key order (the caller holds the project, then the feature), then read them.
+        var ids = (await connection.QueryAsync<Guid>(new CommandDefinition(
+            "SELECT i.id FROM work_items i WHERE i.feature_id = @featureId AND i.status NOT IN ('complete', 'closed') ORDER BY i.number FOR UPDATE",
+            new { featureId }, transaction, cancellationToken: ct))).ToArray();
+        var rows = ids.Length == 0
+            ? []
+            : (await connection.QueryAsync<ItemRow>(new CommandDefinition(
+                $"SELECT {ItemColumns} FROM work_items i JOIN work_projects p ON p.id = i.project_id WHERE i.id IN @ids ORDER BY i.number",
+                new { ids }, transaction, cancellationToken: ct))).ToList();
         var entries = new List<PendingChange>();
         foreach (var row in rows)
         {

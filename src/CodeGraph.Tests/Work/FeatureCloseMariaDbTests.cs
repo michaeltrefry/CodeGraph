@@ -107,6 +107,40 @@ public sealed class FeatureCloseMariaDbTests(WorkDatabase db) : IClassFixture<Wo
     }
 
     [Fact]
+    public async Task Find_work_ready_leaves_out_items_of_a_closed_feature_and_detail_full_reads_it_closed()
+    {
+        var (project, feature, items) = await NewFeatureAsync("FW");
+        await CloseAsync(feature, "Not needed.");
+        await db.UpdateAsync(items["b"], new { status = "ready" });
+
+        var ready = await db.CallAsync(WorkTools.FindWork, new { project, ready = true });
+        ready.GetProperty("items").EnumerateArray().Select(Key).ShouldNotContain(items["b"]);
+        var full = (await db.CallAsync(WorkTools.FindWork, new { project, kind = "feature", detail = "full" })).GetProperty("items").EnumerateArray().Single();
+        (full.GetProperty("status").GetString(), full.GetProperty("close_reason").GetString()).ShouldBe(("closed", "Not needed."));
+    }
+
+    [Fact]
+    public async Task A_re_plan_previewed_before_the_close_cannot_be_applied_after_it()
+    {
+        var (_, feature, _) = await NewFeatureAsync("FP");
+        var preview = await db.CallAsync(WorkTools.SyncPlan, new { feature, plan = new { items = new object[] { new { @ref = "a" }, new { @ref = "b" }, new { @ref = "c" }, new { @ref = "d", title = "New" } } } });
+        await CloseAsync(feature, "Not needed.");
+
+        (await db.RefusedAsync(WorkTools.SyncPlan, new { confirm = preview.GetProperty("preview_token").GetString() }))
+            .Code.ShouldBe(WorkErrorCodes.InvalidArgument);
+    }
+
+    [Fact]
+    public async Task Reopening_a_feature_whose_requirements_a_complete_item_covers_reads_complete()
+    {
+        var (_, feature, items) = await NewFeatureAsync("FK");
+        await db.UpdateAsync(items["c"], new { inherits = new[] { "E1" } });
+        await CloseAsync(feature, "Not needed.");
+
+        (await db.UpdateAsync(feature, new { reopen = true })).GetProperty("status").GetString().ShouldBe("complete");
+    }
+
+    [Fact]
     public async Task Reopening_derives_the_status_again_leaves_the_items_closed_and_takes_items_again()
     {
         var (project, feature, items) = await NewFeatureAsync("FR");

@@ -265,8 +265,9 @@ public sealed partial class MySqlWorkStore
         {
             var now = Now();
             await using var transaction = await connection.BeginTransactionAsync(ct);
-            // Save points (S5) reference the project: hold its row before the feature's (project, then knowledge).
-            if (patch.Knowledge is { Count: > 0 } &&
+            // Save points (S5) reference the project, and a close locks the feature's items: hold the
+            // project's row before the feature's (project, feature, items, then knowledge).
+            if ((patch.Knowledge is { Count: > 0 } || patch.CloseReason is not null) &&
                 await connection.ExecuteScalarAsync<Guid?>(new CommandDefinition(
                     "SELECT project_id FROM work_features WHERE id = @featureId", new { featureId }, transaction, cancellationToken: ct)) is { } featureProject)
                 await HoldProjectAsync(connection, transaction, featureProject, ct);
@@ -1030,9 +1031,7 @@ public sealed partial class MySqlWorkStore
     private static async Task<IReadOnlyList<Guid>> CandidatesAsync(MySqlConnection connection, NextWorkSpec spec, string condition, DateTime now, CancellationToken ct)
     {
         var parameters = new DynamicParameters(new { spec.ProjectId, now });
-        // An item of a closed feature is never handed out, even one reopened by hand.
-        var where = new List<string> { "i.project_id = @ProjectId", condition,
-            "NOT EXISTS (SELECT 1 FROM work_features cf WHERE cf.id = i.feature_id AND cf.closed_at IS NOT NULL)" };
+        var where = new List<string> { "i.project_id = @ProjectId", condition };
         if (spec.Repository is { } repository)
         {
             where.Add("i.repository_name = @repository");
@@ -1184,8 +1183,9 @@ public sealed partial class MySqlWorkStore
 
     private static async Task RequireFeatureAsync(MySqlConnection connection, MySqlTransaction transaction, ProjectRow project, Guid featureId, CancellationToken ct)
     {
+        // A shared lock, so a concurrent close either commits first (and is seen) or waits for this write.
         var found = await connection.QuerySingleOrDefaultAsync<(int Number, DateTime? ClosedAt)?>(new CommandDefinition(
-            "SELECT number, closed_at FROM work_features WHERE id = @featureId AND project_id = @projectId",
+            "SELECT number, closed_at FROM work_features WHERE id = @featureId AND project_id = @projectId LOCK IN SHARE MODE",
             new { featureId, projectId = project.Id }, transaction, cancellationToken: ct));
         if (found is not { } feature)
             throw WorkException.Invalid($"Feature {featureId} is not a feature of {project.ProjectKey}. Nothing was changed.");

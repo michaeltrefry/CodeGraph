@@ -403,7 +403,12 @@ public sealed partial class MySqlWorkStore(
     private const string AvailableCondition =
         "i.status = 'ready' AND (i.claim_holder IS NULL OR i.claim_expires_at IS NULL OR i.claim_expires_at <= @now) " +
         "AND NOT EXISTS (SELECT 1 FROM work_item_dependencies d JOIN work_items b ON b.id = d.blocker_item_id " +
-        "WHERE d.blocked_item_id = i.id AND b.status <> 'complete') AND NOT " + OpenBlockingQuestion;
+        "WHERE d.blocked_item_id = i.id AND b.status <> 'complete') AND NOT " + OpenBlockingQuestion + " AND NOT " + InClosedFeature;
+
+    // The condition, on alias i, for an item of a closed feature (CG-184): never handed out or
+    // suggested, even when someone reopened the item by hand.
+    private const string InClosedFeature =
+        "EXISTS (SELECT 1 FROM work_features cf WHERE cf.id = i.feature_id AND cf.closed_at IS NOT NULL)";
 
     // The condition, on alias i, for an item next_work recovers at @now (§5.9): in progress, every
     // blocker complete, and no live claim (its claim lapsed with its session, or was released).
@@ -414,7 +419,7 @@ public sealed partial class MySqlWorkStore(
         "AND (i.claim_holder IS NOT NULL OR EXISTS (SELECT 1 FROM work_session_claims sc WHERE sc.item_id = i.id) " +
         "OR EXISTS (SELECT 1 FROM work_attempts att WHERE att.item_id = i.id)) " +
         "AND NOT EXISTS (SELECT 1 FROM work_item_dependencies d JOIN work_items b ON b.id = d.blocker_item_id " +
-        "WHERE d.blocked_item_id = i.id AND b.status <> 'complete') AND NOT " + OpenBlockingQuestion;
+        "WHERE d.blocked_item_id = i.id AND b.status <> 'complete') AND NOT " + OpenBlockingQuestion + " AND NOT " + InClosedFeature;
 
     // Blocked by an unfinished blocker, or by an open question to the human that blocks it (sc-27871).
     private const string BlockedCondition =
